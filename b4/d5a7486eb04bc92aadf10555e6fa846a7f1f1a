@@ -1,0 +1,20 @@
+app/src/androidTest/java/io/archivebox/app/ServerSearch.kt
+  s_02e748cb09fbd4::t_51b052f0fbc014 4,15-16,40-41,43-46,50
+  s_02e748cb09fbd4::t_473b402c160e61 42,47-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4d5a7486eb04bc92aadf10555e6fa846a7f1f1a",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
