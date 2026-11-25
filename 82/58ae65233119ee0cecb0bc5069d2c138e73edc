@@ -1,0 +1,20 @@
+.github/workflows/ci.yml
+  s_02e748cb09fbd4::t_413d159d6eaf98 176,179
+  s_02e748cb09fbd4::t_d55f91d2f4d349 177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8258ae65233119ee0cecb0bc5069d2c138e73edc",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
