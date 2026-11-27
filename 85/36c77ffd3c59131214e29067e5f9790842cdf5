@@ -1,0 +1,18 @@
+app/src/androidTest/java/io/archivebox/app/ServerSearchIntegrationTest.kt
+  h_923c208e183a7b 5-6,9-10,21,71-95
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  h_923c208e183a7b 204,208-214,221-224
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  h_923c208e183a7b 21,126-127,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8536c77ffd3c59131214e29067e5f9790842cdf5",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
