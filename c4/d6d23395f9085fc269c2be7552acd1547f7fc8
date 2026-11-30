@@ -1,0 +1,25 @@
+.github/pages/site.json
+  s_25bbf99cbfa12e::t_ae7f7c877a49f1 6
+docs/live.html
+  s_25bbf99cbfa12e::t_ae7f7c877a49f1 1-14
+scripts/build-site.mjs
+  s_25bbf99cbfa12e::t_c28ead0461d2e1 96-98
+scripts/build-live.mjs
+  s_25bbf99cbfa12e::t_033814288a41e9 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c4d6d23395f9085fc269c2be7552acd1547f7fc8",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
