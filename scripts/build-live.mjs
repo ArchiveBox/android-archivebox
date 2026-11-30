@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
-const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.2.0-archivebox/vetro.tar.gz';
-const runtimeSHA256 = 'f5f14e9772edb01da4e705a86cf296e72597eb7a1d3ab6b97f2fd77e13af2ab3';
+const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.3.0-archivebox/vetro.tar.gz';
+const runtimeSHA256 = '0fe956b8ae48cc18ac6b6ce5e5f95e00565e178ac154b680c172823f6a4d6d2c';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function get(url) {
   const response = await fetch(url);
@@ -17,7 +17,7 @@ export async function buildLive(root, output) {
   const live = path.join(output, 'live');
   const cache = path.join(root, '.cache/live');
   await fs.mkdir(cache, { recursive: true });
-  await fs.mkdir(path.join(live, 'vetro'), { recursive: true });
+  await fs.mkdir(path.join(live, 'vetro/v0.3.0-archivebox'), { recursive: true });
   const archive = path.join(cache, 'vetro.tar.gz');
   let bytes = await fs.readFile(archive).catch(() => null);
   if (!bytes || sha256(bytes) !== runtimeSHA256) {
@@ -25,18 +25,20 @@ export async function buildLive(root, output) {
     if (sha256(bytes) !== runtimeSHA256) throw new Error('Vetro release checksum mismatch');
     await fs.writeFile(archive, bytes);
   }
-  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro')]);
+  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro/v0.3.0-archivebox')]);
 
   // Copy the signed release onto our origin: GitHub's download redirect is
   // not a browser CORS endpoint. The catalog verifies these bytes again
   // before its existing ADB installer touches the guest.
-  const release = await (await get('https://api.github.com/repos/ArchiveBox/android-archivebox/releases/latest')).json();
+  // Keep the catalog paired with the prepared snapshot so startup never
+  // waits for an install when a newer Android release is published.
+  const release = await (await get('https://api.github.com/repos/ArchiveBox/android-archivebox/releases/tags/v1.13.40')).json();
   const asset = release.assets.find(asset => asset.name === 'ArchiveBox-Android.apk');
   if (!asset?.digest?.startsWith('sha256:')) throw new Error('Release APK has no SHA-256 digest');
   const apk = Buffer.from(await (await get(asset.browser_download_url)).arrayBuffer());
   const digest = sha256(apk);
   if (`sha256:${digest}` !== asset.digest || apk.length !== asset.size) throw new Error('Release APK checksum mismatch');
-  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/node/apk.mjs')));
+  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/v0.3.0-archivebox/node/apk.mjs')));
   const info = await apkInfo(apk);
   if (info.package !== 'io.archivebox.app') throw new Error(`Unexpected APK package: ${info.package}`);
   await fs.writeFile(path.join(live, asset.name), apk);
