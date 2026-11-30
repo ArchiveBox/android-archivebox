@@ -190,7 +190,10 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.domStorageEnabled = true
-                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        // Honor the server's Cache-Control headers so navigation can reuse
+                        // static assets. Authenticated responses still obey no-store, and
+                        // onRelease clears this browser's cache when leaving the collection.
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
