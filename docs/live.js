@@ -54,9 +54,16 @@ addEventListener('message', ({source, origin, data}) => {
 // Unkernel's worker needs shared memory. GitHub Pages cannot set these
 // response headers, so the same service-worker approach as archivebox.io/live
 // adds them before either VM starts. The first-paint bar remains visible.
+const registration = await navigator.serviceWorker.register('./isolation.js', {scope:'./', updateViaCache:'none'});
+await registration.update();
+if (registration.installing) {
+  const installing = registration.installing;
+  await new Promise(resolve => installing.addEventListener('statechange', () => {
+    if (installing.state === 'activated' || installing.state === 'redundant') resolve();
+  }));
+}
+await navigator.serviceWorker.ready;
 if (!crossOriginIsolated) {
-  await navigator.serviceWorker.register('./isolation.js', {scope:'./', updateViaCache:'none'});
-  await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once:true}));
   }
