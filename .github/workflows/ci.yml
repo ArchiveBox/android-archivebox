@@ -113,16 +113,16 @@ jobs:
       actions: read
       id-token: write
     steps:
-      - name: Set up Squid
+      - name: Set up archivebox-proxy
         if: >-
           github.repository == 'ArchiveBox/android-archivebox' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: ArchiveBox/monorepo/.github/actions/setup-squid@23bfba5982be62bcaf0ea11c69ff29be1a5d6fa5
+        uses: ArchiveBox/monorepo/.github/actions/setup-archivebox-proxy@bd8f086f6af050791db1daa10689ac5dd2528ce2
         with:
-          proxy: ${{ vars.SQUID_TAILNET_URL }}
-          ca: ${{ vars.SQUID_CA }}
-          tailscale-client-id: ${{ vars.SQUID_TAILSCALE_CLIENT_ID }}
-          tailscale-audience: ${{ vars.SQUID_TAILSCALE_AUDIENCE }}
+          proxy: ${{ vars.ARCHIVEBOX_PROXY_TAILNET_URL }}
+          ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
+          tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
+          tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
           browser: 'true'
 
       - uses: actions/checkout@v7
@@ -152,7 +152,7 @@ jobs:
           name: android-test-apks
           path: artifacts/apks
       - name: Trust the CI proxy in the Android SDK
-        if: env.SQUID_CA_CERT != ''
+        if: env.ARCHIVEBOX_PROXY_CA_CERT != ''
         shell: bash
         run: |
           # sdkmanager uses Java's truststore, not the proxy's PEM bundle.
@@ -160,7 +160,7 @@ jobs:
           trust_store=$(mktemp "$RUNNER_TEMP/archivebox-sdk-cacerts.XXXXXX")
           cat "$java_home/lib/security/cacerts" > "$trust_store"
           "$java_home/bin/keytool" -importcert -noprompt -storepass changeit \
-            -alias archivebox-ci-proxy -file "$SQUID_CA_CERT" -keystore "$trust_store"
+            -alias archivebox-ci-proxy -file "$ARCHIVEBOX_PROXY_CA_CERT" -keystore "$trust_store"
           "$java_home/bin/keytool" -list -storepass changeit \
             -alias archivebox-ci-proxy -keystore "$trust_store" > /dev/null
           printf 'JAVA_TOOL_OPTIONS=%s\n' "${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djavax.net.ssl.trustStore=\"$trust_store\"" >> "$GITHUB_ENV"
