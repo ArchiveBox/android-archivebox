@@ -35,12 +35,12 @@ function connect() {
 }
 addEventListener('message', ({source, origin, data}) => {
   if (source === android.contentWindow && origin === location.origin) {
-    if (data?.type === 'vetro-gateway-ready') { androidGateway = true; connect(); }
+    if (data?.type === 'vetro-gateway-ready') { androidGateway = true; connected = false; connect(); }
     if (data?.type === 'vetro-ready') { androidReady = true; if (!serverReady) renderServer(); }
     if (data?.type === 'vetro-progress' && !androidReady) render(data.text, data.fraction);
     if (data?.kind === 'error') { loading.hidden = false; render(data.text); return; }
   } else if (source === server.contentWindow && origin === 'https://live.archivebox.io') {
-    if (data?.type === 'archivebox-gateway-ready') { serverGateway = true; connect(); }
+    if (data?.type === 'archivebox-gateway-ready') { serverGateway = true; connected = false; connect(); }
     if (data?.type === 'archivebox-progress') {
       serverProgress = data;
       if (data.androidReady) serverReady = true;

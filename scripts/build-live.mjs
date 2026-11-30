@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
-const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.4.0-archivebox/vetro-v0.4.tar.gz';
-const runtimeSHA256 = 'e931ae5758e1642ae3690ed3851c3f1bb96665d329c25f46d435b28c2fd6a608';
+const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.5.0-archivebox/vetro-v0.5.tar.gz';
+const runtimeSHA256 = 'b1e0c14d2dca00f248f2ad7c8527a5e9b77b4301b254050cc86abca2f09993ae';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function get(url) {
   const response = await fetch(url);
@@ -17,7 +17,7 @@ export async function buildLive(root, output) {
   const live = path.join(output, 'live');
   const cache = path.join(root, '.cache/live');
   await fs.mkdir(cache, { recursive: true });
-  await fs.mkdir(path.join(live, 'vetro/v0.4.0-archivebox'), { recursive: true });
+  await fs.mkdir(path.join(live, 'vetro/v0.5.0-archivebox'), { recursive: true });
   const archive = path.join(cache, 'vetro.tar.gz');
   let bytes = await fs.readFile(archive).catch(() => null);
   if (!bytes || sha256(bytes) !== runtimeSHA256) {
@@ -25,7 +25,7 @@ export async function buildLive(root, output) {
     if (sha256(bytes) !== runtimeSHA256) throw new Error('Vetro release checksum mismatch');
     await fs.writeFile(archive, bytes);
   }
-  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro/v0.4.0-archivebox')]);
+  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro/v0.5.0-archivebox')]);
 
   // Copy the signed release onto our origin: GitHub's download redirect is
   // not a browser CORS endpoint. The catalog verifies these bytes again
@@ -38,7 +38,7 @@ export async function buildLive(root, output) {
   const apk = Buffer.from(await (await get(asset.browser_download_url)).arrayBuffer());
   const digest = sha256(apk);
   if (`sha256:${digest}` !== asset.digest || apk.length !== asset.size) throw new Error('Release APK checksum mismatch');
-  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/v0.4.0-archivebox/node/apk.mjs')));
+  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/v0.5.0-archivebox/node/apk.mjs')));
   const info = await apkInfo(apk);
   if (info.package !== 'io.archivebox.app') throw new Error(`Unexpected APK package: ${info.package}`);
   await fs.writeFile(path.join(live, asset.name), apk);
