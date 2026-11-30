@@ -1,0 +1,19 @@
+docs/live.html
+  s_25bbf99cbfa12e::t_18e947e1dd6b6b 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "626bf3d771272e15bcba3f3a91dca357491ea00c",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
