@@ -1,7 +1,9 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', event => {
-	if (event.request.mode !== 'navigate') return;
+	// Workers require the same embedder policy as the isolated document.
+	// Applying it only to navigation makes Chromium reject the Android worker.
+	if (new URL(event.request.url).origin !== self.location.origin) return;
 	event.respondWith((async () => {
 		const response = await fetch(event.request);
 		const headers = new Headers(response.headers);
