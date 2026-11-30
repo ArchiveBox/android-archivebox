@@ -244,6 +244,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Build website from this revision's verified captures
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.version.outputs.name }}
         run: node scripts/build-site.mjs --screenshots-dir artifacts/screenshots --require-screenshots
       - uses: actions/upload-artifact@v7

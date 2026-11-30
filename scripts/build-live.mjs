@@ -8,7 +8,12 @@ const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.8.0-ar
 const runtimeSHA256 = 'cbbdef2f27706ef82955475e3c12cc23fb8212f71411e3717fe3c66ac7d7225d';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function get(url) {
-  const response = await fetch(url);
+  // Hosted runners share anonymous API quotas. Restrict the workflow token
+  // to GitHub's API origin; release downloads and mirrors need no credential.
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const headers = token && new URL(url).origin === 'https://api.github.com'
+    ? {Authorization: `Bearer ${token}`} : {};
+  const response = await fetch(url, {headers});
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response;
 }

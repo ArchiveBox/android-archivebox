@@ -51,6 +51,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uv run --no-project python scripts/restore-site-screenshots.py artifacts/screenshots
       - name: Build latest website with original capture provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/build-site.mjs --screenshots-dir artifacts/screenshots --capture-run artifacts/screenshots/capture-run.json
       # END REPOSITORY-SPECIFIC BUILD
 
