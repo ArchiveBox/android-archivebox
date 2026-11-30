@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
-const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.1.0-archivebox/vetro.tar.gz';
-const runtimeSHA256 = '396ff7019bad94c65022284df4e52b2e0b3c1a7fd0ecbef1576e1d8f648e4f6f';
+const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.2.0-archivebox/vetro.tar.gz';
+const runtimeSHA256 = 'f5f14e9772edb01da4e705a86cf296e72597eb7a1d3ab6b97f2fd77e13af2ab3';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function get(url) {
   const response = await fetch(url);
@@ -52,5 +52,4 @@ export async function buildLive(root, output) {
       description: 'Save, search, and browse your ArchiveBox server.',
     }],
   }, null, 2) + '\n');
-  await fs.copyFile(path.join(root, 'docs/live.js'), path.join(live, 'live.js'));
 }

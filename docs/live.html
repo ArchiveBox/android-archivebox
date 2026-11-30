@@ -1,16 +1,14 @@
-<section class="live-header">
-  <div><p class="eyebrow">ARCHIVEBOX FOR ANDROID</p><h1>Try it live.</h1>
-  <p>Run the Android app in your browser and connect to your ArchiveBox server.</p></div>
-  <a href="__BASE__screenshots/">View screenshots</a>
-</section>
-<section class="live-app" aria-label="ArchiveBox Android app">
-  <div id="live-start">
-    <img src="__BASE__assets/icon.png" width="72" height="72" alt="">
-    <h2>ArchiveBox in your browser.</h2>
-    <p>Start the phone, then explore the app. The first launch downloads about 700 MB.</p>
-    <button class="button" id="live-run" type="button">Run ArchiveBox</button>
-    <p class="live-runtime">Powered by <a href="https://github.com/ArchiveBox/Vetro">Vetro</a> · <a href="vetro/LICENSE.md">License</a></p>
-  </div>
-  <iframe id="live-frame" title="ArchiveBox for Android running in Vetro" allow="fullscreen" hidden></iframe>
-</section>
-<script src="__BASE__live/live.js" defer></script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ArchiveBox</title>
+  <link rel="icon" href="__BASE__assets/icon.png">
+  <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff9fb}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}progress{position:fixed;left:calc(50% - 160px);top:50%;width:320px;height:5px;accent-color:#9b2854}</style>
+</head>
+<body>
+  <progress aria-label="Loading ArchiveBox"></progress>
+  <iframe title="ArchiveBox" src="vetro/app/?embed=1&amp;catalog=../../catalog.json&amp;app=archivebox&amp;gateway=https%3A%2F%2Fstatus.archivebox.io%2Fvetro%2Frelay&amp;manifest=https%3A%2F%2Fstatus.archivebox.io%2Fvetro%2Faosp%2Fandroid-15.0.0_r36-BP1A.250505.005.D1-f08b79e%2Fmanifest.json&amp;prebuilt=https%3A%2F%2Fstatus.archivebox.io%2Fvetro%2Farchivebox%2Fv1.13.40%2F" allow="fullscreen"></iframe>
+</body>
+</html>

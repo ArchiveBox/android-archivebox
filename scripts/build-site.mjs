@@ -93,7 +93,9 @@ async function main() {
   await fs.writeFile(path.join(output, 'index.html'), page('ArchiveBox for Android · Your web, preserved.', landing.replace('__HERO_SCREENSHOT__', phone('home')).replace('__SHARE_SCREENSHOT__', phone('share'))));
   await fs.writeFile(path.join(output, 'screenshots', 'index.html'), page('Screenshots · ArchiveBox for Android', gallery, 'screenshots/'));
   await buildLive(root, output);
-  await fs.writeFile(path.join(output, 'live', 'index.html'), page('Live · ArchiveBox for Android', await fs.readFile(path.join(root, 'docs/live.html'), 'utf8'), 'live/'));
+  // The simulator owns this viewport; the site navigation stays on the
+  // landing page so nothing competes with Android's touch targets.
+  await fs.writeFile(path.join(output, 'live', 'index.html'), (await fs.readFile(path.join(root, 'docs/live.html'), 'utf8')).replaceAll('__BASE__', base));
   await fs.writeFile(path.join(output, '.nojekyll'), '');
   await fs.writeFile(path.join(output, 'CNAME'), canonical.hostname + '\n');
   await fs.writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://android.archivebox.io/sitemap.xml\n');
