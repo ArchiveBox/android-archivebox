@@ -18,7 +18,8 @@ function render(message, fraction) {
 function renderServer() {
   if (!serverProgress) return render('Starting ArchiveBox…');
   const {bytes, speed, loaded, total, status} = serverProgress;
-  if (bytes == null) return render(status || 'Starting ArchiveBox…');
+  // Once transfer finishes, report the real server phase instead of a stale zero-speed download.
+  if (bytes == null || (total > 0 && loaded >= total)) return render(status || 'Starting ArchiveBox…');
   const rate = speed > 0 ? speed : 0;
   const remaining = total > loaded && rate ? Math.ceil((total - loaded) / rate) : null;
   render(`Server · ${(bytes / 1e6).toFixed(1)} MB · ${(rate / 1e6).toFixed(1)} MB/s${remaining ? ` · ~${remaining}s` : ''}`,
@@ -42,7 +43,8 @@ addEventListener('message', ({source, origin, data}) => {
   } else if (source === server.contentWindow && origin === 'https://live.archivebox.io') {
     if (data?.type === 'archivebox-gateway-ready') { serverGateway = true; connected = false; connect(); }
     if (data?.type === 'archivebox-progress') {
-      serverProgress = data;
+      // Phase updates and byte measurements arrive separately from the worker.
+      serverProgress = {...serverProgress, ...data};
       if (data.androidReady) serverReady = true;
       if (data.error) { loading.hidden = false; render(data.error); return; }
       if (androidReady && !serverReady) renderServer();
