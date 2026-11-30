@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { buildLive } from './build-live.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = 'https://github.com/ArchiveBox/android-archivebox';
@@ -91,10 +92,12 @@ async function main() {
   }
   await fs.writeFile(path.join(output, 'index.html'), page('ArchiveBox for Android · Your web, preserved.', landing.replace('__HERO_SCREENSHOT__', phone('home')).replace('__SHARE_SCREENSHOT__', phone('share'))));
   await fs.writeFile(path.join(output, 'screenshots', 'index.html'), page('Screenshots · ArchiveBox for Android', gallery, 'screenshots/'));
+  await buildLive(root, output);
+  await fs.writeFile(path.join(output, 'live', 'index.html'), page('Live · ArchiveBox for Android', await fs.readFile(path.join(root, 'docs/live.html'), 'utf8'), 'live/'));
   await fs.writeFile(path.join(output, '.nojekyll'), '');
   await fs.writeFile(path.join(output, 'CNAME'), canonical.hostname + '\n');
   await fs.writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://android.archivebox.io/sitemap.xml\n');
-  await fs.writeFile(path.join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escape(canonical)}</loc></url><url><loc>${escape(canonical)}es/</loc></url><url><loc>${escape(canonical)}fr/</loc></url><url><loc>${escape(canonical)}zh/</loc></url><url><loc>${escape(canonical)}ru/</loc></url><url><loc>${escape(canonical)}ar/</loc></url><url><loc>${escape(canonical)}screenshots/</loc></url></urlset>\n`);
+  await fs.writeFile(path.join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escape(canonical)}</loc></url><url><loc>${escape(canonical)}es/</loc></url><url><loc>${escape(canonical)}fr/</loc></url><url><loc>${escape(canonical)}zh/</loc></url><url><loc>${escape(canonical)}ru/</loc></url><url><loc>${escape(canonical)}ar/</loc></url><url><loc>${escape(canonical)}screenshots/</loc></url><url><loc>${escape(canonical)}live/</loc></url></urlset>\n`);
   await fs.writeFile(path.join(output, 'build.json'), JSON.stringify({revision, captureRevision: manifest?.commit || null, generatedAt: new Date().toISOString(), screenshots: captures.length, appVersion: manifest?.appVersion || null}, null, 2) + '\n');
   execFileSync('uv', ['run', '--no-project', 'python', path.join(root, '.github/pages/site.py'), 'render', output, '--baseurl', base], { cwd: root, stdio: 'inherit' });
   for (const locale of ['es', 'fr', 'zh', 'ru', 'ar']) {
