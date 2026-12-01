@@ -45,7 +45,7 @@ export async function buildLive(root, output) {
   // before its existing ADB installer touches the guest.
   // Keep the catalog paired with the prepared snapshot so startup never
   // waits for an install when a newer Android release is published.
-  const release = await (await get('https://api.github.com/repos/ArchiveBox/android-archivebox/releases/tags/v1.13.56')).json();
+  const release = await (await get('https://api.github.com/repos/ArchiveBox/android-archivebox/releases/tags/v1.13.59')).json();
   const asset = release.assets.find(asset => asset.name === 'ArchiveBox-Android.apk');
   if (!asset?.digest?.startsWith('sha256:')) throw new Error('Release APK has no SHA-256 digest');
   const apk = Buffer.from(await (await get(asset.browser_download_url)).arrayBuffer());
