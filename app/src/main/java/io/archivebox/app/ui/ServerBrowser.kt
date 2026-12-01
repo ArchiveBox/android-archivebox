@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.activity.compose.BackHandler
@@ -14,6 +15,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -22,6 +25,7 @@ import androidx.core.view.SoftwareKeyboardControllerCompat
 import io.archivebox.app.data.*
 import io.archivebox.app.BuildConfig
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,8 +88,14 @@ internal class ServerBrowserState {
     val error = mutableStateOf<String?>(null)
     val ready = mutableStateOf(false)
     val canBack = mutableStateOf(false)
+    var path by mutableStateOf<String?>(null)
+    var activity = false
+    var transferMenu: SnapshotTransferMenu? = null
+    var resetHistory = false
 
     fun close() {
+        // Do not initialize the WebView provider just to dispose an unused state.
+        if (browser.value == null && session.value == null) return
         browser.value?.apply { stopLoading(); destroy() }
         browser.value = null
         CookieManager.getInstance().removeAllCookies(null)
@@ -99,6 +109,7 @@ internal class ServerBrowserState {
     connection: ServerConfiguration,
     path: String,
     state: ServerBrowserState,
+    visible: Boolean = true,
     activity: Boolean = false,
     transferMenu: SnapshotTransferMenu? = null,
     onSearchPage: ((String, String?) -> Unit)? = null,
@@ -106,13 +117,17 @@ internal class ServerBrowserState {
 ) {
     val context = LocalContext.current
     val searchPageCallback by rememberUpdatedState(onSearchPage)
+    val currentPath by rememberUpdatedState(path)
+    val currentActivity by rememberUpdatedState(activity)
+    val currentVisible by rememberUpdatedState(visible)
     var browser by state.browser
     var session by state.session
     var error by state.error
     var ready by state.ready
     var canBack by state.canBack
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(connection, reload) {
+    LaunchedEffect(connection, reload, visible) {
+        if (!visible) return@LaunchedEffect
         // A native tab switch is not a new login. Renew only when the cookie
         // expires or the user explicitly retries a failed browser session.
         if (reload == 0 && session?.cookie?.expires?.let { it > System.currentTimeMillis() / 1000 + 60 } == true) return@LaunchedEffect
@@ -128,7 +143,8 @@ internal class ServerBrowserState {
                 suspendCancellableCoroutine<Unit> { continuation -> cookies.setCookie(value.admin_url, cookie) { if (continuation.isActive) continuation.resume(Unit) } }
             }
             session = value
-        } catch (e: Exception) { error = e.message ?: "Couldn't open your server's browser session." }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "Couldn't open your server's browser session." }
     }
     LaunchedEffect(focusSearch, ready, error, session, browser) {
         val complete = focusSearch ?: return@LaunchedEffect
@@ -185,17 +201,25 @@ internal class ServerBrowserState {
         // absence may move the user to the whole-archive editor.
         complete(result != "false")
     }
-    BackHandler(canBack) { browser?.goBack() }
-    Column(Modifier.fillMaxSize()) {
-        if (!ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { message -> Column(Modifier.padding(20.dp)) { ErrorCard(message); TextButton(onClick = { reload++ }) { Text("Try again") } } }
-        session?.let { authenticated ->
+    DisposableEffect(browser, visible) {
+        if (visible) browser?.onResume() else browser?.onPause()
+        onDispose { }
+    }
+    BackHandler(visible && canBack) { browser?.goBack() }
+    Column(Modifier.fillMaxSize().alpha(if (visible) 1f else 0f)
+        .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })) {
+        if (visible && !ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { message -> Column(Modifier.padding(20.dp)) { ErrorCard(message); TextButton(enabled = visible, onClick = { reload++ }) { Text("Try again") } } }
+        run {
             // Resolve paths structurally: an admin.* hostname must never be mistaken for /admin/.
             // Keep authenticated pages on the validated cookie host, including split-host deployments.
-            val base = URI(authenticated.admin_url.trimEnd('/') + "/")
-            val destination = base.resolve(if (path.startsWith("admin/")) path.removePrefix("admin/") else "../$path").toString()
+            val base = session?.let { URI(it.admin_url.trimEnd('/') + "/") }
+            val destination = base?.resolve(if (path.startsWith("admin/")) path.removePrefix("admin/") else "../$path")?.toString() ?: "about:blank"
+            val currentSession by rememberUpdatedState(session)
+            val currentBase by rememberUpdatedState(base)
+            val currentDestination by rememberUpdatedState(destination)
             key(connection.id, connection.server, connection.token, transferMenu) { AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag(if (ready && error == null) "browser.ready" else "browser.loading"),
+                modifier = Modifier.weight(1f).fillMaxWidth().then(if (visible) Modifier.testTag(if (ready && error == null && browser?.tag == destination) "browser.ready" else "browser.loading") else Modifier),
                 factory = { ctx ->
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
                     (browser ?: WebView(ctx)).apply {
@@ -228,14 +252,15 @@ internal class ServerBrowserState {
                             private var pageGeneration = 0
                             private var transferStartedOn = -1
                             private fun openTransferMenu(view: WebView, url: String) {
+                                val authenticated = currentSession ?: return
                                 val menu = transferMenu ?: return
-                                if (!ready || transferOpened || transferStartedOn == pageGeneration || path != SNAPSHOT_GRID_PATH ||
-                                    url != destination || url != view.url || !sameOrigin(url, authenticated.admin_url)) return
+                                if (!ready || transferOpened || transferStartedOn == pageGeneration || currentPath != SNAPSHOT_GRID_PATH ||
+                                    url != currentDestination || url != view.url || !sameOrigin(url, authenticated.admin_url)) return
                                 val generation = pageGeneration
                                 transferStartedOn = generation
                                 val deadline = SystemClock.uptimeMillis() + 4_000
-                                val script = menu.openScript(destination)
-                                fun currentPage() = browser === view && view.isAttachedToWindow && pageGeneration == generation
+                                val script = menu.openScript(currentDestination)
+                                fun currentPage() = browser === view && currentVisible && view.isAttachedToWindow && pageGeneration == generation
                                 fun attempt() {
                                     if (!currentPage() || !ready || view.url != url || SystemClock.uptimeMillis() >= deadline) return
                                     view.evaluateJavascript(script) { result ->
@@ -253,6 +278,7 @@ internal class ServerBrowserState {
                             }
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val url = request.url.toString()
+                                val authenticated = currentSession ?: return true
                                 if (allowedArchiveOrigin(url, connection.server, authenticated.admin_url)) return false
                                 // Replay may embed external HTTP(S) content. Let the browser enforce its
                                 // same-origin policy; the administrator cookie remains host-only.
@@ -264,7 +290,7 @@ internal class ServerBrowserState {
                             }
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 pageGeneration++
-                                ready = false; error = null; canBack = view.canGoBack()
+                                ready = false; error = null; canBack = !state.resetHistory && view.canGoBack()
                             }
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (fallbackPage != null && url == missingPage) return
@@ -274,7 +300,14 @@ internal class ServerBrowserState {
                                     fallbackPage = null
                                     missingPage = null
                                 }
-                                ready = error == null; canBack = view.canGoBack()
+                                // Native navigation starts a new browser history.
+                                // Back must not reopen the warmup page or a different
+                                // native tab under the current screen's title.
+                                if (url != "about:blank" && state.resetHistory) {
+                                    view.clearHistory()
+                                    state.resetHistory = false
+                                }
+                                ready = currentSession != null && url != "about:blank" && error == null; canBack = view.canGoBack()
                                 openTransferMenu(view, url)
                                 if (ready) rememberSearchPage(view, url)
                             }
@@ -284,6 +317,8 @@ internal class ServerBrowserState {
                             }
                             private fun rememberSearchPage(view: WebView, url: String) {
                                 val record = searchPageCallback ?: return
+                                val authenticated = currentSession ?: return
+                                val base = currentBase ?: return
                                 if (view !== browser || url != view.url || !sameOrigin(url, authenticated.admin_url)) return
                                 val page = url.toHttpUrlOrNull() ?: return
                                 val route = searchRoute(base, page.encodedPath) ?: return
@@ -295,11 +330,13 @@ internal class ServerBrowserState {
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) { if (request.isForMainFrame) { ready = false; error = "Couldn't load this page. ${failure.description}" } }
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                                 if (!request.isForMainFrame) return
+                                val authenticated = currentSession ?: return
+                                val base = currentBase ?: return
                                 val failedUrl = request.url.toString()
                                 if (response.statusCode == 404 && sameOrigin(failedUrl, authenticated.admin_url)) {
                                     val fallback = when {
                                         // Older servers only offer the inline monitor on the admin page.
-                                        activity && failedUrl == destination -> base.toString()
+                                        currentActivity && failedUrl == currentDestination -> base.toString()
                                         searchRoute(base, request.url.encodedPath) == SEARCH_EDITOR_PATH ->
                                             base.resolve(archiveSearchPath(request.url.getQueryParameter("q").orEmpty()).removePrefix("admin/")).toString()
                                         else -> null
@@ -317,7 +354,7 @@ internal class ServerBrowserState {
                             // The default SSL handler cancels certificate errors; never bypass certificate validation.
                         }
                         if (tag != destination || !ready || transferMenu != null) {
-                            ready = false
+                            ready = false; canBack = false; state.resetHistory = true
                             tag = destination
                             loadUrl(destination)
                         }
@@ -325,21 +362,29 @@ internal class ServerBrowserState {
                 },
                 onReset = null,
                 onRelease = { view ->
-                    // Detach without destroying Chromium or the current document.
-                    // Replace callbacks while hidden so an old route cannot change
-                    // navigation or open a transfer menu after the user leaves it.
+                    // Actual disposal or a new transfer action replaces callbacks;
+                    // ordinary native tab switches keep this AndroidView attached.
                     view.stopLoading()
                     view.webViewClient = WebViewClient()
                     view.onPause()
                 },
-                update = { view -> if (view.tag != destination) { ready = false; view.tag = destination; view.loadUrl(destination) } },
+                update = { view ->
+                    // Invisible keeps the surface attached while preventing hidden
+                    // browser content from receiving touches or accessibility focus.
+                    view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+                    if (view.tag != destination) {
+                        ready = false; canBack = false; state.resetHistory = true
+                        view.tag = destination
+                        view.loadUrl(destination)
+                    }
+                },
             )
             }
-            if (!activity) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (!activity && session != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 // Explicit Reload is a force refresh. Ordinary navigation above
                 // retains the HTTP cache and follows the server's cache headers.
-                TextButton(onClick = { browser?.apply { clearCache(true); reload() } }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
-                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browser?.url ?: destination))) }) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text("Open in browser") }
+                TextButton(enabled = visible, onClick = { browser?.apply { clearCache(true); reload() } }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
+                TextButton(enabled = visible, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browser?.url ?: destination))) }) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text("Open in browser") }
             }
         }
     }

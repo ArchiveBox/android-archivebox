@@ -3,6 +3,9 @@ package io.archivebox.app
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
+import android.webkit.WebView
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
@@ -175,7 +178,13 @@ class ClientParityTest {
         val query = "title:ArchiveBox"
         enterServerSearch(query)
         UiDevice.getInstance(instrumentation).pressBack()
-        click("tab.Add")
+        lateinit var retained: WebView
+        onView(isAssignableFrom(WebView::class.java)).check { view, _ -> retained = view as WebView }
+        click("tab.Add"); await("add.urls")
+        instrumentation.runOnMainSync {
+            assertTrue("Native tabs must keep the browser attached to avoid rebuilding its rendering surface", retained.isAttachedToWindow)
+            assertFalse("The retained browser must not cover the native screen", retained.isShown)
+        }
         click("tab.Archive")
         click("sidebar.searchField"); await("browser.ready")
         onWebView().check(webMatches(Atoms.script("return document.querySelector('form[role=search] input[name=q]').value;", Atoms.castOrDie(String::class.java)), equalTo(query)))
@@ -184,11 +193,15 @@ class ClientParityTest {
         click("tab.Archive")
         click("route.Tags", scroll = true); await("browser.ready")
         onWebView().check(webMatches(Atoms.script("""
-            return performance.getEntriesByType('resource').some(resource =>
+            const resources = performance.getEntriesByType('resource');
+            return resources.some(resource =>
                 new URL(resource.name).origin === location.origin &&
                 new URL(resource.name).pathname.includes('/static/') &&
-                resource.decodedBodySize > 0 && resource.transferSize === 0);
-        """.trimIndent(), Atoms.castOrDie(Boolean::class.javaObjectType)), equalTo(true)))
+                resource.decodedBodySize > 0 && resource.transferSize === 0)
+                ? 'cached' : JSON.stringify({url: location.href, resources});
+        """.trimIndent(), Atoms.castOrDie(String::class.java)), equalTo("cached")))
         shot("browser-cache")
+        UiDevice.getInstance(instrumentation).pressBack()
+        await("home")
     }
 }

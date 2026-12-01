@@ -266,21 +266,46 @@ internal class NavigationState : ViewModel() {
             ) { padding ->
                 Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
                     val c = connection
+                    LaunchedEffect(c?.id, phoneHome) {
+                        if (c != null && phoneHome && browserState.path == null) {
+                            // Let Home paint before warming Chromium. An empty page
+                            // needs no login and saves the first Search tap from
+                            // paying for provider and renderer-process startup.
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            browserState.path = searchEditorPath("")
+                        }
+                    }
+                    val showBrowser = c != null && (browserPath != null || screen == "Search" || screen == "Activity")
+                    if (showBrowser) {
+                        browserState.path = browserPath ?: if (screen == "Activity") ACTIVITY_PATH else searchPath
+                        browserState.activity = browserPath == null && screen == "Activity"
+                        browserState.transferMenu = if (browserPath != null) transferMenu else null
+                    }
+                    // Keep the AndroidView at one composition location. Detaching a
+                    // retained WebView still tears down Chromium's rendering surface
+                    // and makes returning to an already-loaded page paint from blank.
+                    browserState.path?.takeIf { c != null }?.let { path ->
+                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser,
+                            activity = browserState.activity, transferMenu = browserState.transferMenu,
+                            focusSearch = if (showBrowser) focusViewSearch else null,
+                            onSearchPage = if (!showBrowser || screen == "Activity" && browserPath == null) null else { page, query ->
+                                if (browserPath != null) browserPath = page
+                                else {
+                                    searchPath = page
+                                    if (query != null) searchText = query
+                                }
+                            })
+                    }
                     when {
-                        browserPath != null && c != null -> ServerBrowser(repository, c, browserPath!!, browserState, transferMenu = transferMenu,
-                            focusSearch = focusViewSearch, onSearchPage = { path, _ -> browserPath = path })
+                        showBrowser -> Unit
                         screen == "Settings" -> key(settingsDraftVersion) {
                             ConnectionSettings(repository, connectionRequest, onRequestConsumed = { connectionRequest = null }, onGuide = { showGuide = true }, discoverOnOpen = discoverOnOpen, onDiscoveryStarted = { discoverOnOpen = false })
                         }
                         // The sheet owns its editor while sharing. Composing the Add tab
                         // underneath doubles layout work and tag/persona API requests.
                         screen == "Add" -> if (shareRequest == null) AddScreen(repository, c, "", onConnect = { navigateTo("Settings") })
-                        screen == "Search" && c != null -> ServerBrowser(repository, c, searchPath, browserState, focusSearch = focusViewSearch, onSearchPage = { path, query ->
-                            searchPath = path
-                            if (query != null) searchText = query
-                        })
                         screen == "Search" -> ConnectPrompt { navigateTo("Settings") }
-                        screen == "Activity" && c != null -> ServerBrowser(repository, c, ACTIVITY_PATH, browserState, activity = true)
                         screen == "Activity" -> ConnectPrompt { navigateTo("Settings") }
                         else -> HomeScreen(c, savedServers,
                             phoneHome = phoneHome, progress = progress, listState = menuState, onSwitch = switchServer,
