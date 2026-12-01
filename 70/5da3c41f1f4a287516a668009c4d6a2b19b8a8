@@ -1,0 +1,19 @@
+app/src/main/baseline-prof.txt
+  s_25bbf99cbfa12e::t_946cb032ae8d24 4-5,12-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "705da3c41f1f4a287516a668009c4d6a2b19b8a8",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
