@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
-const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.11.0-archivebox/vetro-v0.11.tar.gz';
-const runtimeSHA256 = 'f47c6d35f319610ede878ddff2f4146ea68596badf3eccbd7ffdef4bcdfc31d7';
+const runtime = 'https://github.com/ArchiveBox/Vetro/releases/download/v0.11.1-archivebox/vetro-v0.11.1.tar.gz';
+const runtimeSHA256 = '286210c1c66a44194c4ae39f3b40e647b9c92a5c25f897e7b3561d501cf9d684';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function get(url) {
   // Hosted runners share anonymous API quotas. Restrict the workflow token
@@ -22,7 +22,7 @@ export async function buildLive(root, output) {
   const live = path.join(output, 'live');
   const cache = path.join(root, '.cache/live');
   await fs.mkdir(cache, { recursive: true });
-  await fs.mkdir(path.join(live, 'vetro/v0.11.0-archivebox'), { recursive: true });
+  await fs.mkdir(path.join(live, 'vetro/v0.11.1-archivebox'), { recursive: true });
   const archive = path.join(cache, 'vetro.tar.gz');
   let bytes = await fs.readFile(archive).catch(() => null);
   if (!bytes || sha256(bytes) !== runtimeSHA256) {
@@ -30,11 +30,15 @@ export async function buildLive(root, output) {
     if (sha256(bytes) !== runtimeSHA256) throw new Error('Vetro release checksum mismatch');
     await fs.writeFile(archive, bytes);
   }
-  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro/v0.11.0-archivebox')]);
+  execFileSync('tar', ['-xzf', archive, '-C', path.join(live, 'vetro/v0.11.1-archivebox')]);
+
+  // Resolve the packaged browser relay imports before deploying. Source-tree
+  // paths differ from this layout and otherwise leave the VM unable to start.
+  await import(pathToFileURL(path.join(live, 'vetro/v0.11.1-archivebox/node/local-relay.mjs')));
 
   // An already-loaded server worker can still import the prior relay URL.
   // Its unchanged modules must remain available across the frontend deploy.
-  await fs.cp(path.join(live, 'vetro/v0.11.0-archivebox/relay'), path.join(live, 'vetro/v0.5.0-archivebox/relay'), {recursive:true});
+  await fs.cp(path.join(live, 'vetro/v0.11.1-archivebox/relay'), path.join(live, 'vetro/v0.5.0-archivebox/relay'), {recursive:true});
 
   // Copy the signed release onto our origin: GitHub's download redirect is
   // not a browser CORS endpoint. The catalog verifies these bytes again
@@ -47,7 +51,7 @@ export async function buildLive(root, output) {
   const apk = Buffer.from(await (await get(asset.browser_download_url)).arrayBuffer());
   const digest = sha256(apk);
   if (`sha256:${digest}` !== asset.digest || apk.length !== asset.size) throw new Error('Release APK checksum mismatch');
-  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/v0.11.0-archivebox/node/apk.mjs')));
+  const { apkInfo } = await import(pathToFileURL(path.join(live, 'vetro/v0.11.1-archivebox/node/apk.mjs')));
   const info = await apkInfo(apk);
   if (info.package !== 'io.archivebox.app') throw new Error(`Unexpected APK package: ${info.package}`);
   await fs.writeFile(path.join(live, asset.name), apk);
