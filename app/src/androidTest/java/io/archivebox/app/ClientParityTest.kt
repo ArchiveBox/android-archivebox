@@ -171,11 +171,18 @@ class ClientParityTest {
         await("connection.status")
         click("tab.Archive")
         click("sidebar.searchField"); await("browser.ready")
-        // Leave through a native tab, which destroys the WebView. A second
-        // real page load must reuse HTTP-cacheable assets across that boundary.
+        // Preserve the live document and unfinished input across native tabs.
+        val query = "title:ArchiveBox"
+        enterServerSearch(query)
+        UiDevice.getInstance(instrumentation).pressBack()
         click("tab.Add")
         click("tab.Archive")
         click("sidebar.searchField"); await("browser.ready")
+        onWebView().check(webMatches(Atoms.script("return document.querySelector('form[role=search] input[name=q]').value;", Atoms.castOrDie(String::class.java)), equalTo(query)))
+        // A different server page still obeys HTTP caching rather than forcing
+        // static assets back over the network on every native route change.
+        click("tab.Archive")
+        click("route.Tags", scroll = true); await("browser.ready")
         onWebView().check(webMatches(Atoms.script("""
             return performance.getEntriesByType('resource').some(resource =>
                 new URL(resource.name).origin === location.origin &&

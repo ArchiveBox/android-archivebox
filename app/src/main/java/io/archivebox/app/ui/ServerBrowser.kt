@@ -75,11 +75,30 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
     """.trimIndent()
 }
 
+// Keep one renderer across native tabs, scoped to the active connection and
+// Activity. Recreating it on every visit repeats Chromium startup and discards
+// unfinished search input even when all of the page's assets are HTTP-cached.
+internal class ServerBrowserState {
+    val browser = mutableStateOf<WebView?>(null)
+    val session = mutableStateOf<BrowserSession?>(null)
+    val error = mutableStateOf<String?>(null)
+    val ready = mutableStateOf(false)
+    val canBack = mutableStateOf(false)
+
+    fun close() {
+        browser.value?.apply { stopLoading(); destroy() }
+        browser.value = null
+        CookieManager.getInstance().removeAllCookies(null)
+        WebStorage.getInstance().deleteAllData()
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable internal fun ServerBrowser(
     repository: ArchiveRepository,
     connection: ServerConfiguration,
     path: String,
+    state: ServerBrowserState,
     activity: Boolean = false,
     transferMenu: SnapshotTransferMenu? = null,
     onSearchPage: ((String, String?) -> Unit)? = null,
@@ -87,14 +106,16 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
 ) {
     val context = LocalContext.current
     val searchPageCallback by rememberUpdatedState(onSearchPage)
-    var browser by remember { mutableStateOf<WebView?>(null) }
-    var session by remember(connection) { mutableStateOf<BrowserSession?>(null) }
-    // These cells must outlive route changes: the WebView client retains their references.
-    var error by remember(connection) { mutableStateOf<String?>(null) }
-    var ready by remember(connection) { mutableStateOf(false) }
-    var canBack by remember { mutableStateOf(false) }
+    var browser by state.browser
+    var session by state.session
+    var error by state.error
+    var ready by state.ready
+    var canBack by state.canBack
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(connection, reload) {
+        // A native tab switch is not a new login. Renew only when the cookie
+        // expires or the user explicitly retries a failed browser session.
+        if (reload == 0 && session?.cookie?.expires?.let { it > System.currentTimeMillis() / 1000 + 60 } == true) return@LaunchedEffect
         session = null; ready = false; error = null
         try {
             val value = repository.api.browserSession(connection)
@@ -165,9 +186,6 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
         complete(result != "false")
     }
     BackHandler(canBack) { browser?.goBack() }
-    DisposableEffect(connection) {
-        onDispose { CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData() }
-    }
     Column(Modifier.fillMaxSize()) {
         if (!ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { message -> Column(Modifier.padding(20.dp)) { ErrorCard(message); TextButton(onClick = { reload++ }) { Text("Try again") } } }
@@ -180,12 +198,13 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                 modifier = Modifier.weight(1f).fillMaxWidth().testTag(if (ready && error == null) "browser.ready" else "browser.loading"),
                 factory = { ctx ->
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-                    WebView(ctx).apply {
+                    (browser ?: WebView(ctx)).apply {
+                        onResume()
                         browser = this
                         // A wrap-content WebView reports a zero CSS percentage-height viewport.
                         // Server replay frames and dialogs need the actual bounded Compose viewport.
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        settings.userAgentString = "${settings.userAgentString} ArchiveBoxNative/Android"
+                        if (!settings.userAgentString.endsWith(" ArchiveBoxNative/Android")) settings.userAgentString += " ArchiveBoxNative/Android"
                         settings.javaScriptEnabled = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
@@ -193,7 +212,7 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                         // Honor the server's Cache-Control headers so navigation can reuse
                         // static assets across native tabs as well as web navigations.
                         // Authenticated responses still obey no-store; cookies and DOM
-                        // storage are cleared separately when this browser is disposed.
+                        // storage are cleared separately when the active connection changes.
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
@@ -216,7 +235,7 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                                 transferStartedOn = generation
                                 val deadline = SystemClock.uptimeMillis() + 4_000
                                 val script = menu.openScript(destination)
-                                fun currentPage() = browser === view && pageGeneration == generation
+                                fun currentPage() = browser === view && view.isAttachedToWindow && pageGeneration == generation
                                 fun attempt() {
                                     if (!currentPage() || !ready || view.url != url || SystemClock.uptimeMillis() >= deadline) return
                                     view.evaluateJavascript(script) { result ->
@@ -297,19 +316,23 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                             }
                             // The default SSL handler cancels certificate errors; never bypass certificate validation.
                         }
-                        tag = destination
-                        loadUrl(destination)
+                        if (tag != destination || !ready || transferMenu != null) {
+                            ready = false
+                            tag = destination
+                            loadUrl(destination)
+                        }
                     }
                 },
                 onReset = null,
                 onRelease = { view ->
-                    // clearCache affects every WebView in the process, not just this
-                    // instance. Clearing it here forced every return from Home/Add to
-                    // download the same CSS, scripts and fonts again.
-                    view.stopLoading(); view.clearHistory(); view.destroy()
-                    if (browser === view) browser = null
+                    // Detach without destroying Chromium or the current document.
+                    // Replace callbacks while hidden so an old route cannot change
+                    // navigation or open a transfer menu after the user leaves it.
+                    view.stopLoading()
+                    view.webViewClient = WebViewClient()
+                    view.onPause()
                 },
-                update = { view -> if (view.tag != destination) { view.tag = destination; view.loadUrl(destination) } },
+                update = { view -> if (view.tag != destination) { ready = false; view.tag = destination; view.loadUrl(destination) } },
             )
             }
             if (!activity) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {

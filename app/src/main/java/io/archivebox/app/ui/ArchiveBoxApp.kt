@@ -76,6 +76,8 @@ internal class NavigationState : ViewModel() {
 @Composable fun ArchiveBoxApp(repository: ArchiveRepository, incoming: IncomingRequest?, onConsumed: () -> Unit, onFinishShare: () -> Unit) {
     val registry by repository.registry.collectAsStateWithLifecycle()
     val connection = registry.active_server
+    val browserState = remember(connection?.id, connection?.server, connection?.token) { ServerBrowserState() }
+    DisposableEffect(browserState) { onDispose { browserState.close() } }
     val setupDismissed by repository.setupDismissed.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf("Archive") }
@@ -265,7 +267,7 @@ internal class NavigationState : ViewModel() {
                 Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
                     val c = connection
                     when {
-                        browserPath != null && c != null -> ServerBrowser(repository, c, browserPath!!, transferMenu = transferMenu,
+                        browserPath != null && c != null -> ServerBrowser(repository, c, browserPath!!, browserState, transferMenu = transferMenu,
                             focusSearch = focusViewSearch, onSearchPage = { path, _ -> browserPath = path })
                         screen == "Settings" -> key(settingsDraftVersion) {
                             ConnectionSettings(repository, connectionRequest, onRequestConsumed = { connectionRequest = null }, onGuide = { showGuide = true }, discoverOnOpen = discoverOnOpen, onDiscoveryStarted = { discoverOnOpen = false })
@@ -273,12 +275,12 @@ internal class NavigationState : ViewModel() {
                         // The sheet owns its editor while sharing. Composing the Add tab
                         // underneath doubles layout work and tag/persona API requests.
                         screen == "Add" -> if (shareRequest == null) AddScreen(repository, c, "", onConnect = { navigateTo("Settings") })
-                        screen == "Search" && c != null -> ServerBrowser(repository, c, searchPath, focusSearch = focusViewSearch, onSearchPage = { path, query ->
+                        screen == "Search" && c != null -> ServerBrowser(repository, c, searchPath, browserState, focusSearch = focusViewSearch, onSearchPage = { path, query ->
                             searchPath = path
                             if (query != null) searchText = query
                         })
                         screen == "Search" -> ConnectPrompt { navigateTo("Settings") }
-                        screen == "Activity" && c != null -> ServerBrowser(repository, c, ACTIVITY_PATH, activity = true)
+                        screen == "Activity" && c != null -> ServerBrowser(repository, c, ACTIVITY_PATH, browserState, activity = true)
                         screen == "Activity" -> ConnectPrompt { navigateTo("Settings") }
                         else -> HomeScreen(c, savedServers,
                             phoneHome = phoneHome, progress = progress, listState = menuState, onSwitch = switchServer,
