@@ -238,7 +238,10 @@ internal class NavigationState : ViewModel() {
                 tabs.forEach { (name, icon) -> NavigationRailItem(selected = screen == name, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, label = { Text(name) }, modifier = Modifier.testTag("tab.$name")) }
             }
             Scaffold(
-                modifier = Modifier.weight(1f),
+                // The IME can be only its hardware-keyboard navigation strip.
+                // It still occupies space beyond navigationBars; keep the tabs
+                // above it instead of letting it cover their labels.
+                modifier = Modifier.weight(1f).imePadding(),
                 topBar = {
                     TopAppBar(title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Settings") "Connection Settings" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontWeight = FontWeight.SemiBold) },
                         navigationIcon = { if (browserPath != null) IconButton(onClick = { navigateTo(screen, closeBrowser = true) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (!wide && screen == "Activity") IconButton(onClick = { navigateTo("Archive") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (phoneHome) IconButton(onClick = { scope.launch { menuState.scrollToItem(0) } }, modifier = Modifier.testTag("tab.Archive")) {

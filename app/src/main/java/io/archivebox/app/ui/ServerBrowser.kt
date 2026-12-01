@@ -313,7 +313,9 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
             )
             }
             if (!activity) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { browser?.reload() }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
+                // Explicit Reload is a force refresh. Ordinary navigation above
+                // retains the HTTP cache and follows the server's cache headers.
+                TextButton(onClick = { browser?.apply { clearCache(true); reload() } }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
                 TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browser?.url ?: destination))) }) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text("Open in browser") }
             }
         }
