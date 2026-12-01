@@ -173,13 +173,26 @@ class ClientParityTest {
         UiDevice.getInstance(instrumentation).wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 5_000)?.click()
         await("connection.status")
         click("tab.Archive")
+        await("home")
+        lateinit var retained: WebView
+        onView(isAssignableFrom(WebView::class.java)).check { view, _ -> retained = view as WebView }
+        compose.waitUntil(30_000) {
+            var prepared = false
+            instrumentation.runOnMainSync {
+                prepared = retained.url?.contains("/public/search-field/") == true && retained.progress == 100
+            }
+            prepared
+        }
+        shot("home-search-prepared")
+        instrumentation.runOnMainSync {
+            assertFalse("Preparing Search must leave Home interactive", retained.isShown)
+            assertFalse("Hidden search preparation must not steal native focus", retained.hasFocus())
+        }
         click("sidebar.searchField"); await("browser.ready")
         // Preserve the live document and unfinished input across native tabs.
         val query = "title:ArchiveBox"
         enterServerSearch(query)
         UiDevice.getInstance(instrumentation).pressBack()
-        lateinit var retained: WebView
-        onView(isAssignableFrom(WebView::class.java)).check { view, _ -> retained = view as WebView }
         click("tab.Add"); await("add.urls")
         instrumentation.runOnMainSync {
             assertTrue("Native tabs must keep the browser attached to avoid rebuilding its rendering surface", retained.isAttachedToWindow)
@@ -192,6 +205,20 @@ class ClientParityTest {
         // static assets back over the network on every native route change.
         click("tab.Archive")
         click("route.Tags", scroll = true); await("browser.ready")
+        // Search has its own minimal assets. Visit another admin page to
+        // exercise reuse of the shared admin styles and scripts from Tags.
+        click("tab.Archive")
+        click("route.Crawls", scroll = true); await("browser.ready")
+        // A retained WebView can still display the previous document while
+        // Compose applies the route change; inspect the destination's cache.
+        compose.waitUntil(30_000) {
+            var loaded = false
+            instrumentation.runOnMainSync {
+                loaded = retained.url == "${server.trimEnd('/')}/admin/crawls/crawl/" && retained.progress == 100
+            }
+            loaded
+        }
+        onWebView().check(webMatches(Atoms.script("return location.pathname;", Atoms.castOrDie(String::class.java)), equalTo("/admin/crawls/crawl/")))
         onWebView().check(webMatches(Atoms.script("""
             const resources = performance.getEntriesByType('resource');
             return resources.some(resource =>

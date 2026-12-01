@@ -268,9 +268,9 @@ internal class NavigationState : ViewModel() {
                     val c = connection
                     LaunchedEffect(c?.id, phoneHome) {
                         if (c != null && phoneHome && browserState.path == null) {
-                            // Let Home paint before warming Chromium. An empty page
-                            // needs no login and saves the first Search tap from
-                            // paying for provider and renderer-process startup.
+                            // Let Home paint before preparing Search. Loading its
+                            // small server-owned document here keeps authentication,
+                            // parsing and script initialization off the first tap.
                             withFrameNanos { }
                             withFrameNanos { }
                             browserState.path = searchEditorPath("")
@@ -286,7 +286,7 @@ internal class NavigationState : ViewModel() {
                     // retained WebView still tears down Chromium's rendering surface
                     // and makes returning to an already-loaded page paint from blank.
                     browserState.path?.takeIf { c != null }?.let { path ->
-                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser,
+                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser, prepare = phoneHome,
                             activity = browserState.activity, transferMenu = browserState.transferMenu,
                             focusSearch = if (showBrowser) focusViewSearch else null,
                             onSearchPage = if (!showBrowser || screen == "Activity" && browserPath == null) null else { page, query ->

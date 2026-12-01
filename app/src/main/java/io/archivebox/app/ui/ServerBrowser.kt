@@ -87,6 +87,7 @@ internal class ServerBrowserState {
     val session = mutableStateOf<BrowserSession?>(null)
     val error = mutableStateOf<String?>(null)
     val ready = mutableStateOf(false)
+    val progress = mutableIntStateOf(0)
     val canBack = mutableStateOf(false)
     var path by mutableStateOf<String?>(null)
     var activity = false
@@ -110,6 +111,7 @@ internal class ServerBrowserState {
     path: String,
     state: ServerBrowserState,
     visible: Boolean = true,
+    prepare: Boolean = false,
     activity: Boolean = false,
     transferMenu: SnapshotTransferMenu? = null,
     onSearchPage: ((String, String?) -> Unit)? = null,
@@ -124,10 +126,14 @@ internal class ServerBrowserState {
     var session by state.session
     var error by state.error
     var ready by state.ready
+    var progress by state.progress
     var canBack by state.canBack
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(connection, reload, visible) {
-        if (!visible) return@LaunchedEffect
+    // Opening Search while Home is preparing it must keep the same request;
+    // cancelling and restarting authentication makes an early tap slower.
+    val active = visible || prepare
+    LaunchedEffect(connection, reload, active) {
+        if (!active) return@LaunchedEffect
         // A native tab switch is not a new login. Renew only when the cookie
         // expires or the user explicitly retries a failed browser session.
         if (reload == 0 && session?.cookie?.expires?.let { it > System.currentTimeMillis() / 1000 + 60 } == true) return@LaunchedEffect
@@ -208,7 +214,6 @@ internal class ServerBrowserState {
     BackHandler(visible && canBack) { browser?.goBack() }
     Column(Modifier.fillMaxSize().alpha(if (visible) 1f else 0f)
         .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })) {
-        if (visible && !ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { message -> Column(Modifier.padding(20.dp)) { ErrorCard(message); TextButton(enabled = visible, onClick = { reload++ }) { Text("Try again") } } }
         run {
             // Resolve paths structurally: an admin.* hostname must never be mistaken for /admin/.
@@ -218,8 +223,8 @@ internal class ServerBrowserState {
             val currentSession by rememberUpdatedState(session)
             val currentBase by rememberUpdatedState(base)
             val currentDestination by rememberUpdatedState(destination)
-            key(connection.id, connection.server, connection.token, transferMenu) { AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth().then(if (visible) Modifier.testTag(if (ready && error == null && browser?.tag == destination) "browser.ready" else "browser.loading") else Modifier),
+            Box(Modifier.weight(1f).fillMaxWidth()) { key(connection.id, connection.server, connection.token, transferMenu) { AndroidView(
+                modifier = Modifier.fillMaxSize().then(if (visible) Modifier.testTag(if (ready && error == null && browser?.tag == destination) "browser.ready" else "browser.loading") else Modifier),
                 factory = { ctx ->
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
                     (browser ?: WebView(ctx)).apply {
@@ -245,6 +250,11 @@ internal class ServerBrowserState {
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.safeBrowsingEnabled = true
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                if (view.url != "about:blank") progress = newProgress
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             private var fallbackPage: String? = null
                             private var missingPage: String? = null
@@ -355,6 +365,7 @@ internal class ServerBrowserState {
                         }
                         if (tag != destination || !ready || transferMenu != null) {
                             ready = false; canBack = false; state.resetHistory = true
+                            progress = 0
                             tag = destination
                             loadUrl(destination)
                         }
@@ -366,6 +377,7 @@ internal class ServerBrowserState {
                     // ordinary native tab switches keep this AndroidView attached.
                     view.stopLoading()
                     view.webViewClient = WebViewClient()
+                    view.webChromeClient = null
                     view.onPause()
                 },
                 update = { view ->
@@ -374,11 +386,19 @@ internal class ServerBrowserState {
                     view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
                     if (view.tag != destination) {
                         ready = false; canBack = false; state.resetHistory = true
+                        progress = 0
                         view.tag = destination
                         view.loadUrl(destination)
                     }
                 },
             )
+            }
+                // Loading must not continuously animate over Chromium's first draw,
+                // or resize its viewport when the indicator disappears. Both force
+                // extra rendering while the page is already doing its heaviest work.
+                if (visible && !ready && error == null) LinearProgressIndicator(
+                    progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (!activity && session != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 // Explicit Reload is a force refresh. Ordinary navigation above
