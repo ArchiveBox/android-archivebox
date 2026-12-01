@@ -96,7 +96,8 @@ const clock = setInterval(render, 250);
 render();
 
 // Read counters the emulator already collects; no profiler, extra frames or
-// guest requests. Frame latency is the next paint after a tap, not HTTP time.
+// guest requests. A ripple or unrelated redraw can be the first frame, so
+// name that milestone explicitly rather than implying navigation completed.
 let frameSample = {frames: 0, at: performance.now()};
 setInterval(() => {
   if (!androidReady) return;
@@ -108,7 +109,7 @@ setInterval(() => {
   frameSample = {frames: perf.frames, at: now};
   const tap = perf.taps.at(-1);
   const latency = tap ? `${Math.round(tap.frameMs ?? (vm.performance.now() - tap.t))}${tap.frameMs == null ? '+' : ''} ms` : '—';
-  document.getElementById('performance').textContent = `${fps.toFixed(1)} FPS · tap → frame ${latency}`;
+  document.getElementById('performance').textContent = `${fps.toFixed(1)} FPS · tap → first frame ${latency}`;
 }, 1000);
 
 // Unkernel's worker needs shared memory. GitHub Pages cannot set these
