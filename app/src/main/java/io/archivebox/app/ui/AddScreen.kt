@@ -19,6 +19,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class SubmissionState(initialText: String, initialPersona: String) : ViewModel() {
     val text = mutableStateOf(initialText)
@@ -41,6 +43,19 @@ internal class SubmissionState(initialText: String, initialPersona: String) : Vi
     val scope = model.viewModelScope
     // Shared content and submission receipts remain in memory; there is no offline submission queue.
     var text by model.text
+    // Shared text can contain 200 KB. Parse it once per edit off the UI thread,
+    // rather than once each for the count, domain chip, button and submission.
+    val parsedUrls by produceState<Pair<String, List<String>>?>(null, text) {
+        value = text to withContext(Dispatchers.Default) { extractUrls(text) }
+    }
+    // Never let a fast Save tap submit the previous edit while parsing catches up.
+    val urls = parsedUrls?.takeIf { it.first == text }?.second.orEmpty()
+    val firstUrl = urls.firstOrNull()
+    val domain by produceState<String?>(null, firstUrl) {
+        // OkHttp's first suffix lookup reads its bundled public-suffix database.
+        // Keep that I/O out of composition so opening a share never blocks a frame.
+        value = withContext(Dispatchers.IO) { firstUrl?.toHttpUrlOrNull()?.let { it.topPrivateDomain() ?: it.host } }
+    }
     var tags by model.tags
     var tagDraft by model.tagDraft
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -95,16 +110,15 @@ internal class SubmissionState(initialText: String, initialPersona: String) : Vi
         if (!removed) {
             if (receipt == null) {
                 OutlinedTextField(text, { text = it }, label = { Text("URLs to archive") }, placeholder = { Text("https://example.com/article\nOne link per line, or paste shared text") }, minLines = 3, maxLines = 7, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("add.urls"))
-                val count = extractUrls(text).size
+                val count = urls.size
                 Text(if (count == 1) "1 link ready to save" else "$count links ready to save", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 receipt!!.queued_urls.forEach { url -> Text(url, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("share.url")) }
             }
             SectionTitle("Organize with tags")
-            val domain = extractUrls(text).firstOrNull()?.toHttpUrlOrNull()?.let { it.topPrivateDomain() ?: it.host }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = "⭐️" in tags, onClick = { tags = if ("⭐️" in tags) tags - "⭐️" else tags + "⭐️"; tagsSaved = false }, enabled = !busy, label = { Text("Favorite") }, leadingIcon = { Icon(Icons.Outlined.StarOutline, null, Modifier.size(18.dp)) }, modifier = Modifier.testTag("add.favorite"))
-                if (domain != null && domain !in tags) SuggestionChip(onClick = { tags = normalizeTags(tags + domain); tagsSaved = false }, enabled = !busy, label = { Text(domain) }, modifier = Modifier.testTag("add.domainTag"))
+                domain?.takeIf { it !in tags }?.let { suggested -> SuggestionChip(onClick = { tags = normalizeTags(tags + suggested); tagsSaved = false }, enabled = !busy, label = { Text(suggested) }, modifier = Modifier.testTag("add.domainTag")) }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("add.selectedTags")) {
                 tags.forEach { tag -> InputChip(selected = true, onClick = { if (!busy) { tags = tags - tag; tagsSaved = false } }, enabled = !busy, label = { Text(tag) }, trailingIcon = { Icon(Icons.Outlined.Close, "Remove tag $tag", Modifier.size(16.dp)) }, modifier = Modifier.testTag("tag.$tag")) }
@@ -141,14 +155,13 @@ internal class SubmissionState(initialText: String, initialPersona: String) : Vi
                     scope.launch {
                         busy = true; error = null
                         try {
-                            val urls = extractUrls(text)
                             require(urls.isNotEmpty()) { "Add at least one HTTP or HTTPS URL." }
                             receipt = repository.api.submit(connection.copy(persona = persona), urls)
                             if (tags.isNotEmpty()) saveTags()
                         } catch (e: Exception) { error = "Submission could not be confirmed. Check your server before trying again. ${e.message.orEmpty()}" }
                         finally { busy = false }
                     }
-                }, enabled = extractUrls(text).isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("add.save")) { Icon(Icons.Outlined.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text(if (busy) "Saving…" else "Save to ArchiveBox") }
+                }, enabled = urls.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("add.save")) { Icon(Icons.Outlined.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text(if (busy) "Saving…" else "Save to ArchiveBox") }
             } else {
                 if (!tagsSaved || tagDraft.isNotBlank() || tagError != null) Button(onClick = { addDraft(); scope.launch { saveTags() } }, enabled = !busy && !removing, modifier = Modifier.fillMaxWidth().testTag("share.saveTags")) { Text(if (tagError != null) "Retry saving tags" else "Save tags") }
                 Button(onClick = {

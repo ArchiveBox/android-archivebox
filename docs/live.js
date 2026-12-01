@@ -95,6 +95,22 @@ addEventListener('message', ({source, origin, data}) => {
 const clock = setInterval(render, 250);
 render();
 
+// Read counters the emulator already collects; no profiler, extra frames or
+// guest requests. Frame latency is the next paint after a tap, not HTTP time.
+let frameSample = {frames: 0, at: performance.now()};
+setInterval(() => {
+  if (!androidReady) return;
+  const vm = android.contentWindow;
+  const perf = vm.vetroState?.perf;
+  if (!perf) return;
+  const now = performance.now();
+  const fps = Math.max(0, (perf.frames - frameSample.frames) * 1000 / (now - frameSample.at));
+  frameSample = {frames: perf.frames, at: now};
+  const tap = perf.taps.at(-1);
+  const latency = tap ? `${Math.round(tap.frameMs ?? (vm.performance.now() - tap.t))}${tap.frameMs == null ? '+' : ''} ms` : '—';
+  document.getElementById('performance').textContent = `${fps.toFixed(1)} FPS · tap → frame ${latency}`;
+}, 1000);
+
 // Unkernel's worker needs shared memory. GitHub Pages cannot set these
 // response headers, so the same service-worker approach as archivebox.io/live
 // adds them before either VM starts. The first-paint bar remains visible.

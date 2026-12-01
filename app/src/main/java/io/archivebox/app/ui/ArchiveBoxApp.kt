@@ -267,7 +267,9 @@ internal class NavigationState : ViewModel() {
                         screen == "Settings" -> key(settingsDraftVersion) {
                             ConnectionSettings(repository, connectionRequest, onRequestConsumed = { connectionRequest = null }, onGuide = { showGuide = true }, discoverOnOpen = discoverOnOpen, onDiscoveryStarted = { discoverOnOpen = false })
                         }
-                        screen == "Add" -> AddScreen(repository, c, "", onConnect = { navigateTo("Settings") })
+                        // The sheet owns its editor while sharing. Composing the Add tab
+                        // underneath doubles layout work and tag/persona API requests.
+                        screen == "Add" -> if (shareRequest == null) AddScreen(repository, c, "", onConnect = { navigateTo("Settings") })
                         screen == "Search" && c != null -> ServerBrowser(repository, c, searchPath, focusSearch = focusViewSearch, onSearchPage = { path, query ->
                             searchPath = path
                             if (query != null) searchText = query

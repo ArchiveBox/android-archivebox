@@ -1,6 +1,7 @@
 package io.archivebox.app
 
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -19,6 +20,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONObject
 
 /** Uses real connection forms, encrypted preferences, discovery and authenticated server pages. */
 @RunWith(AndroidJUnit4::class)
@@ -37,6 +42,52 @@ class ClientParityTest {
         val output = File(context.getExternalFilesDir(null), "parity").apply { mkdirs() }
         File(output, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         bitmap.recycle()
+    }
+    @Test fun shareHasOneEditorAndPersistsTags() {
+        val args = InstrumentationRegistry.getArguments()
+        val server = requireNotNull(args.getString("serverUrl"))
+        val token = requireNotNull(args.getString("apiToken"))
+        // Use the public connection flow: an incoming link only fills the draft;
+        // Test & save still validates and encrypts the real server credential.
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("archivebox").authority("connect")
+            .appendQueryParameter("server", server).appendQueryParameter("token", token).build())
+            .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        click("connection.save", scroll = true)
+        UiDevice.getInstance(instrumentation).wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 5_000)?.click()
+        await("connection.status")
+        click("tab.Add")
+        val url = "https://cowpig.github.io/about/?android-share=${System.currentTimeMillis()}"
+        context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        await("share.sheet")
+        // Two editors also double persona/tag requests and layout work behind
+        // the sheet. Exercise sharing while the Add tab is already open.
+        compose.onAllNodesWithTag("add.urls").assertCountEquals(1)
+        node("add.urls").assertTextContains(url, substring = true)
+        fill("add.tags", "android-share, research")
+        click("add.tagsConfirm")
+        shot("share")
+        click("add.save", scroll = true)
+        await("share.accepted")
+        await("share.tagsSaved")
+        shot("share-saved")
+        // Acceptance queues a crawl; the real worker creates its snapshot later.
+        // Wait for that durable result, not just the successful submission toast.
+        compose.waitUntil(30_000) {
+            val request = URL("${server.trimEnd('/')}/api/v1/core/snapshots?search=${URLEncoder.encode(url, "UTF-8")}").openConnection() as HttpURLConnection
+            request.setRequestProperty("Authorization", "Bearer $token")
+            request.connectTimeout = 10_000
+            request.readTimeout = 10_000
+            try {
+                assertEquals(200, request.responseCode)
+                val items = JSONObject(request.inputStream.bufferedReader().use { it.readText() }).getJSONArray("items")
+                val saved = (0 until items.length()).map(items::getJSONObject).singleOrNull { it.getString("url") == url }
+                val tags = saved?.getJSONArray("tags")
+                tags != null && (0 until tags.length()).map(tags::getString).toSet() == setOf("android-share", "research")
+            } finally { request.disconnect() }
+        }
+        click("share.done", scroll = true)
+        compose.onNodeWithTag("share.sheet").assertDoesNotExist()
     }
     @Test fun setupRememberedSwitchingAndEmbeddedSearch() {
         val args = InstrumentationRegistry.getArguments()
