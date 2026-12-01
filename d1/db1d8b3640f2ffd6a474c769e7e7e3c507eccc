@@ -1,0 +1,21 @@
+docs/live.html
+  s_25bbf99cbfa12e::t_3a926ce7a863b6 28
+scripts/build-live.mjs
+  s_25bbf99cbfa12e::t_50a8117211347a 7-8,25,33,37,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1db1d8b3640f2ffd6a474c769e7e7e3c507eccc",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
