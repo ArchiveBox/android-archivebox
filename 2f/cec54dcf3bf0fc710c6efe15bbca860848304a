@@ -1,0 +1,24 @@
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  s_25bbf99cbfa12e::t_1677b7d5d915be 238
+  s_25bbf99cbfa12e::t_88d4170dff9756 78-95,101,109-113,116-118,201-202,207,215,319-323,328-333,335
+app/src/androidTest/java/io/archivebox/app/ClientParityTest.kt
+  s_25bbf99cbfa12e::t_bb64526bafcd88 174-177,181-185
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_25bbf99cbfa12e::t_83e355bf216c8b 79-80,270,278,283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fcec54dcf3bf0fc710c6efe15bbca860848304a",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
