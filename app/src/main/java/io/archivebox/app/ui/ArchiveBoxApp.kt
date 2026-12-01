@@ -286,7 +286,10 @@ internal class NavigationState : ViewModel() {
                     // retained WebView still tears down Chromium's rendering surface
                     // and makes returning to an already-loaded page paint from blank.
                     browserState.path?.takeIf { c != null }?.let { path ->
-                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser, prepare = phoneHome,
+                        // Home already checks connectivity. Do not start another
+                        // login while offline or before that connection is ready.
+                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser,
+                            prepare = phoneHome && progress.data != null && !progress.offline && !progress.unavailable,
                             activity = browserState.activity, transferMenu = browserState.transferMenu,
                             focusSearch = if (showBrowser) focusViewSearch else null,
                             onSearchPage = if (!showBrowser || screen == "Activity" && browserPath == null) null else { page, query ->
