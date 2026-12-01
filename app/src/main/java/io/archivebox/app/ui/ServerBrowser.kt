@@ -191,8 +191,9 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                         settings.loadWithOverviewMode = true
                         settings.domStorageEnabled = true
                         // Honor the server's Cache-Control headers so navigation can reuse
-                        // static assets. Authenticated responses still obey no-store, and
-                        // onRelease clears this browser's cache when leaving the collection.
+                        // static assets across native tabs as well as web navigations.
+                        // Authenticated responses still obey no-store; cookies and DOM
+                        // storage are cleared separately when this browser is disposed.
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
@@ -302,7 +303,10 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                 },
                 onReset = null,
                 onRelease = { view ->
-                    view.stopLoading(); view.clearCache(true); view.clearHistory(); view.destroy()
+                    // clearCache affects every WebView in the process, not just this
+                    // instance. Clearing it here forced every return from Home/Add to
+                    // download the same CSS, scripts and fonts again.
+                    view.stopLoading(); view.clearHistory(); view.destroy()
                     if (browser === view) browser = null
                 },
                 update = { view -> if (view.tag != destination) { view.tag = destination; view.loadUrl(destination) } },

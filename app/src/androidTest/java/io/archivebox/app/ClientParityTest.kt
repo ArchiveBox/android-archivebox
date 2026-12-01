@@ -158,4 +158,30 @@ class ClientParityTest {
             compose.waitUntil(10_000) { ArchiveRepository(context).registry.value.servers.none { it.id == saved.id } }
         }
     }
+
+    @Test fun serverAssetsStayCachedAcrossNativeTabs() {
+        val args = InstrumentationRegistry.getArguments()
+        val server = requireNotNull(args.getString("serverUrl"))
+        val token = requireNotNull(args.getString("apiToken"))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("archivebox").authority("connect")
+            .appendQueryParameter("server", server).appendQueryParameter("token", token).build())
+            .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        click("connection.save", scroll = true)
+        UiDevice.getInstance(instrumentation).wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 5_000)?.click()
+        await("connection.status")
+        click("tab.Archive")
+        click("sidebar.searchField"); await("browser.ready")
+        // Leave through a native tab, which destroys the WebView. A second
+        // real page load must reuse HTTP-cacheable assets across that boundary.
+        click("tab.Add")
+        click("tab.Archive")
+        click("sidebar.searchField"); await("browser.ready")
+        onWebView().check(webMatches(Atoms.script("""
+            return performance.getEntriesByType('resource').some(resource =>
+                new URL(resource.name).origin === location.origin &&
+                new URL(resource.name).pathname.includes('/static/') &&
+                resource.decodedBodySize > 0 && resource.transferSize === 0);
+        """.trimIndent(), Atoms.castOrDie(Boolean::class.javaObjectType)), equalTo(true)))
+        shot("browser-cache")
+    }
 }
