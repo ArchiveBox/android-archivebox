@@ -1,0 +1,11 @@
+{
+  "vetroProfile": 1,
+  "id": "phone",
+  "name": "Phone",
+  "description": "756 x 1680 at 294 dpi, 2 GiB of RAM.",
+  "screen": { "width": 756, "height": 1680, "density": 294 },
+  "ramMiB": 2048,
+  "locale": "en-US",
+  "timezone": "UTC",
+  "device": { "name": "Vetro Phone", "serial": "VETROPHONE01", "sku": "phone" }
+}
