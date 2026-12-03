@@ -59,7 +59,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 26.14.0
       - name: Validate released server version
         if: inputs.archivebox_version != ''
         env:
@@ -142,7 +142,7 @@ jobs:
           uv sync --frozen --project backend
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 26.14.0
       - uses: pnpm/action-setup@v6
         with:
           version: 10.33.2
@@ -237,7 +237,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 26.14.0
       - uses: actions/download-artifact@v8
         with:
           name: android-screenshots
@@ -274,7 +274,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 26.14.0
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
