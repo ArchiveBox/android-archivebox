@@ -37,6 +37,10 @@ jobs:
       key: ${{ steps.check.outputs.key }}
       backend: ${{ steps.check.outputs.backend }}
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26'
       - id: check
         # Stable server releases also need the real app journey against that
         # exact backend; a build alone cannot verify client/server compatibility.
@@ -54,12 +58,13 @@ jobs:
       code: ${{ steps.version.outputs.code }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       - name: Validate released server version
         if: inputs.archivebox_version != ''
         env:
@@ -74,6 +79,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26'
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
@@ -113,6 +122,10 @@ jobs:
       actions: read
       id-token: write
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Set up archivebox-proxy
         if: >-
           github.repository == 'ArchiveBox/android-archivebox' && github.ref == 'refs/heads/main' &&
@@ -140,9 +153,6 @@ jobs:
         run: |
           echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           uv sync --frozen --project backend
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       - uses: pnpm/action-setup@v6
         with:
           version: 10.33.2
@@ -234,10 +244,11 @@ jobs:
     needs: [capture, version]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: '26'
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: android-screenshots
@@ -269,12 +280,13 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/.release-signing.jks
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -328,4 +340,8 @@ jobs:
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-26.04
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26'
       - run: echo 'Scheduled gallery completed successfully.'
