@@ -51,7 +51,9 @@ addEventListener('message', ({source, origin, data}) => {
     const channel = new MessageChannel();
     gateway = channel.port1;
     server.contentWindow.postMessage({type: 'gateway-port'}, origin, [channel.port2]);
-    import('./android.js').then(({startAndroid}) => startAndroid(document.getElementById('android'), gateway, data => {
+    const moduleURL = new URL('./android.js', import.meta.url);
+    moduleURL.search = new URL(import.meta.url).search;
+    import(moduleURL.href).then(({startAndroid}) => startAndroid(document.getElementById('android'), gateway, data => {
       state.android = {...data, ready: data.text === 'Ready', measuredAt: Date.now()};
       render();
     }, serverReady)).then(result => { running = result; window.archiveboxAndroid = result; }).catch(failed);
@@ -69,14 +71,49 @@ setInterval(() => {
   document.getElementById('performance').textContent = `${fps.toFixed(1)} FPS · tap → first frame ${latency} ms`;
 }, 1000);
 
-// GitHub Pages cannot set isolation headers. The worker adds them before
-// either VM starts, while the initial HTML already displays both bars.
+// A restored history entry cannot keep using a disk another tab may have
+// imported while it was suspended. Restart it through the ownership gate.
+addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+const leaving = new AbortController();
+const closed = new Promise(resolve => addEventListener('pagehide', () => {
+  leaving.abort();
+  // Destroy the server's browsing context before releasing Android ownership;
+  // a history-cached iframe must not keep the server's writer lock alive.
+  server.remove();
+  resolve();
+}, {once: true}));
+
+// GitHub Pages cannot set isolation headers. A first visit needs its worker;
+// an already isolated page must not wait for a network update check to boot.
 try {
-  const registration = await navigator.serviceWorker.register('./isolation.js', {scope: './', updateViaCache: 'none'});
-  await registration.update();
-  await navigator.serviceWorker.ready;
   if (!crossOriginIsolated) {
+    await navigator.serviceWorker.register('./isolation.js', {scope: './', updateViaCache: 'none'});
+    await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true}));
     location.reload();
-  } else server.src = 'https://live.archivebox.io/runtime/?android=1';
-} catch (error) { failed(error); }
+  } else {
+    void navigator.serviceWorker.getRegistration().then(registration => registration?.update()).catch(console.warn);
+    // Claim Android before starting either VM. Otherwise another Android tab
+    // becomes a server follower without a gateway, silently waiting forever.
+    // Queue on the real lock so closing the owner immediately starts this tab.
+    const boot = async () => {
+      if (leaving.signal.aborted) return;
+      state.android = {text: 'Connecting to server…'};
+      state.server = {status: 'Preparing server…'};
+      render();
+      server.src = 'https://live.archivebox.io/runtime/?android=1';
+      await closed;
+    };
+    const owned = await navigator.locks.request('kwdisk:android', {ifAvailable: true}, async lock => {
+      if (!lock) return false;
+      await boot();
+      return true;
+    });
+    if (!owned && !leaving.signal.aborted) {
+      state.android = {text: 'Waiting for the other Android tab to close…'};
+      state.server = {status: 'Waiting for Android…'};
+      render();
+      await navigator.locks.request('kwdisk:android', {signal: leaving.signal}, boot);
+    }
+  }
+} catch (error) { if (!leaving.signal.aborted) failed(error); }

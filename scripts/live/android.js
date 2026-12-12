@@ -13,15 +13,9 @@ const checked = async (bytes, expected) => {
 };
 
 export async function startAndroid(canvas, port, progress, serverReady) {
-  // The snapshot names a shared OPFS data disk. Hold its upstream lock for
-  // this page's lifetime so a second tab cannot overwrite a running guest.
-  await new Promise((resolve, reject) => {
-    navigator.locks.request('kwdisk:android', {ifAvailable: true}, async lock => {
-      if (!lock) throw new Error('Android is already open in another tab');
-      resolve();
-      await new Promise(release => addEventListener('pagehide', release, {once: true}));
-    }).catch(reject);
-  });
+  // The launcher owns the data-disk lock before opening the server iframe.
+  // Acquiring it here is too late: a second iframe only follows the first
+  // server's status and never supplies the gateway needed to enter this code.
   const config = await (await fetch('./profile.json')).json();
   const base = new URL(config.base);
   Object.assign(config, await (await fetch(new URL('runtime.json', base))).json());
@@ -77,6 +71,9 @@ export async function startAndroid(canvas, port, progress, serverReady) {
   const platform = webPlatform(new URL(config.kernel.file, base), {module: new URL(config.gl, base)});
   platform.spawnWorker = () => {
     const worker = new Worker(new URL('./android-worker.js', import.meta.url), {type: 'module', name: 'wasmdroid'});
+    // pagehide can happen during restore, before startAndroid returns its VM.
+    // Stop that worker too, before another tab imports the shared data disk.
+    addEventListener('pagehide', () => worker.terminate(), {once: true});
     // Send the private route before the SDK boot message. Both are ordered
     // on this worker's channel, so no first request can escape to the relay.
     worker.postMessage({type: 'gateway-port'}, [port]);
