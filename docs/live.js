@@ -89,7 +89,9 @@ try {
   if (!crossOriginIsolated) {
     await navigator.serviceWorker.register('./isolation.js', {scope: './', updateViaCache: 'none'});
     await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true}));
+    // A hard reload can bypass an already activated worker. Registering it
+    // again does not rerun clients.claim(), so controllerchange may never fire.
+    // Once active, the worker can isolate the next ordinary navigation.
     location.reload();
   } else {
     void navigator.serviceWorker.getRegistration().then(registration => registration?.update()).catch(console.warn);
