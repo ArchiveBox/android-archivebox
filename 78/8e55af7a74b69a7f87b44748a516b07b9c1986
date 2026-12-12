@@ -1,0 +1,21 @@
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_25bbf99cbfa12e::t_a03e47afc25306 32,249-251,267-272,349
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  s_25bbf99cbfa12e::t_a03e47afc25306 108,404-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "788e55af7a74b69a7f87b44748a516b07b9c1986",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
