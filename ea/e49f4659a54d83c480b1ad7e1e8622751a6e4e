@@ -1,0 +1,41 @@
+scripts/live/network.js
+  s_25bbf99cbfa12e::t_9f28bbb442304c 1-29,31-51
+  s_25bbf99cbfa12e::t_a1c3867bb75012 30
+scripts/live/worker.js
+  s_25bbf99cbfa12e::t_9f28bbb442304c 1-21
+scripts/live/android.js
+  s_25bbf99cbfa12e::t_d2a370cb9fd99a 1-14,26,28-31,33,35-42,44-103,105-108,112-141,143-176
+  s_25bbf99cbfa12e::t_1809b5dc62e8a1 16-24,104,109,111
+  s_25bbf99cbfa12e::t_99eb9a1b9bee1b 15
+  s_25bbf99cbfa12e::t_29ee0feb4c274e 25
+  s_25bbf99cbfa12e::t_c13af91b76e64a 27
+  s_25bbf99cbfa12e::t_ee5887a14b37b0 32
+  s_25bbf99cbfa12e::t_c12aba7330a0f2 34
+  s_25bbf99cbfa12e::t_1e324977558473 43
+  s_25bbf99cbfa12e::t_b08f072f972fe0 110
+  s_25bbf99cbfa12e::t_eed42d4b5684e6 142
+docs/live-profile.json
+  s_25bbf99cbfa12e::t_d620ffbb04e822 2-5
+docs/live.html
+  s_25bbf99cbfa12e::t_4f62b6741dfb91 11,15,30,34
+docs/live.js
+  s_25bbf99cbfa12e::t_e17f0118be3d7a 4-8,11,15-29,31-32,34-36,38,41,43-58,62,64-69,72-82
+scripts/build-live.mjs
+  s_25bbf99cbfa12e::t_ca4fd88147d36e 3-4,6-10,15-17,19-23,26-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eae49f4659a54d83c480b1ad7e1e8622751a6e4e",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
