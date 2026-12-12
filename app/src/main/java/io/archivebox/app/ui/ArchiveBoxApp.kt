@@ -29,6 +29,7 @@ import io.archivebox.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -245,7 +246,9 @@ internal class NavigationState : ViewModel() {
                 // above it instead of letting it cover their labels.
                 modifier = Modifier.weight(1f).imePadding(),
                 topBar = {
-                    TopAppBar(title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Settings") "Connection Settings" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontWeight = FontWeight.SemiBold) },
+                    // Keep native navigation compact so server content retains
+                    // useful room even when the software keyboard is visible.
+                    TopAppBar(expandedHeight = 40.dp, title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Settings") "Connection Settings" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
                         navigationIcon = { if (browserPath != null) IconButton(onClick = { navigateTo(screen, closeBrowser = true) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (!wide && screen == "Activity") IconButton(onClick = { navigateTo("Archive") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (phoneHome) IconButton(onClick = { scope.launch { menuState.scrollToItem(0) } }, modifier = Modifier.testTag("tab.Archive")) {
                             BrandMark()
                         } else if (!wide) BrandMark(Modifier.padding(start = 16.dp, end = 8.dp)) },
@@ -261,7 +264,12 @@ internal class NavigationState : ViewModel() {
                 },
                 bottomBar = {
                     if (phoneHome) HomeActions(openSearch) { navigateTo("Add") }
-                    else if (!wide && screen != "Activity") NavigationBar { tabs.forEach { (name, icon) -> NavigationBarItem(selected = screen == name && browserPath == null, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, label = { Text(name) }, modifier = Modifier.testTag("tab.$name")) } }
+                    // Keep 48dp touch targets and system navigation insets while
+                    // omitting the extra label row; icons retain spoken names.
+                    else if (!wide && screen != "Activity") NavigationBar(
+                        modifier = Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets).height(48.dp),
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    ) { tabs.forEach { (name, icon) -> NavigationBarItem(selected = screen == name && browserPath == null, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, alwaysShowLabel = false, modifier = Modifier.testTag("tab.$name")) } }
                 }
             ) { padding ->
                 Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
@@ -338,7 +346,7 @@ internal class NavigationState : ViewModel() {
 }
 
 @Composable internal fun BrandMark(modifier: Modifier = Modifier, large: Boolean = false) {
-    Surface(modifier.size(if (large) 84.dp else 34.dp), color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(if (large) 24.dp else 10.dp)) {
+    Surface(modifier.size(if (large) 84.dp else 28.dp), color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(if (large) 24.dp else 8.dp)) {
         Image(painterResource(R.drawable.archivebox_logo), "ArchiveBox", modifier = Modifier.fillMaxSize())
     }
 }

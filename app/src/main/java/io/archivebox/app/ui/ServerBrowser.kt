@@ -105,6 +105,7 @@ internal class ServerBrowserState {
 }
 
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun ServerBrowser(
     repository: ArchiveRepository,
     connection: ServerConfiguration,
@@ -400,7 +401,9 @@ internal class ServerBrowserState {
                     progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (!activity && session != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            // Give the editor the keyboard's remaining viewport. These actions
+            // return when the IME closes, without replacing or reloading WebView.
+            if (!activity && session != null && !WindowInsets.isImeVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 // Explicit Reload is a force refresh. Ordinary navigation above
                 // retains the HTTP cache and follows the server's cache headers.
                 TextButton(enabled = visible, onClick = { browser?.apply { clearCache(true); reload() } }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
