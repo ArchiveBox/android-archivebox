@@ -49,24 +49,29 @@ export async function startAndroid(canvas, port, progress, serverReady) {
     return response;
   }
   report();
-  const [kernelResponse, snapshotResponse, dataResponse, frontResponse] = await Promise.all(files.map((file, i) => download(file, i === 3)));
-  progress({text: 'Reading snapshot', completed: 1, steps: 4});
+  const downloads = files.map((file, i) => download(file, i === 3));
   const frontName = `archivebox-android-${config.distro.front.sha256}`;
-  const root = await navigator.storage.getDirectory();
-  const frontFile = await root.getFileHandle(frontName, {create: true});
-  if ((await frontFile.getFile()).size !== config.distro.front.size) {
-    const output = await frontFile.createWritable();
-    await frontResponse.body.pipeTo(output);
-  }
+  // Import each verified disk as soon as its own download finishes. Waiting
+  // for the much larger RAM snapshot first needlessly serializes this I/O.
+  const frontReady = downloads[3].then(async response => {
+    const root = await navigator.storage.getDirectory();
+    const frontFile = await root.getFileHandle(frontName, {create: true});
+    if ((await frontFile.getFile()).size !== config.distro.front.size) {
+      await response.body.pipeTo(await frontFile.createWritable());
+    }
+  });
   const [snapshot, kernel] = await Promise.all([
-    decodeSnapshotStream(snapshotResponse.body.pipeThrough(new DecompressionStream('gzip')), {
-      onBytes: bytes => progress({text: 'Reading snapshot', loaded: bytes, total: manifest.snapshot.rawSize}),
-    }),
-    kernelResponse.arrayBuffer(),
-    dataResponse.arrayBuffer().then(bytes => importDataDisk(new Uint8Array(bytes), {
+    downloads[1].then(response => decodeSnapshotStream(response.body.pipeThrough(new DecompressionStream('gzip')), {
+      onBytes: bytes => {
+        if (loaded === total) progress({text: 'Reading snapshot', loaded: bytes, total: manifest.snapshot.rawSize});
+      },
+    })),
+    downloads[0].then(response => response.arrayBuffer()),
+    downloads[2].then(response => response.arrayBuffer()).then(bytes => importDataDisk(new Uint8Array(bytes), {
       name: manifest.data.name, version: manifest.data.version, size: manifest.data.diskSize,
       uid: manifest.data.uid, gen: manifest.data.gen,
     })),
+    frontReady,
   ]);
   progress({text: 'Restoring Android', completed: 2, steps: 4});
   const platform = webPlatform(new URL(config.kernel.file, base), {module: new URL(config.gl, base)});
