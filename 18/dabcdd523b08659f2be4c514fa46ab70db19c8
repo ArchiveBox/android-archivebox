@@ -1,0 +1,26 @@
+scripts/live/android.js
+  s_25bbf99cbfa12e::t_0856b274b82c79 74-76
+  s_25bbf99cbfa12e::t_01bfe3a70c5631 16-18
+docs/live.js
+  s_25bbf99cbfa12e::t_01bfe3a70c5631 54-56,74-79,83-87,90-91,94-99,101-106,108-119
+  s_25bbf99cbfa12e::t_0856b274b82c79 80-82
+  s_25bbf99cbfa12e::t_466730781f0284 100,107
+docs/live.html
+  s_25bbf99cbfa12e::t_01bfe3a70c5631 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18dabcdd523b08659f2be4c514fa46ab70db19c8",
+  "prompts": {},
+  "sessions": {
+    "s_25bbf99cbfa12e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2e-5863-7c42-a71c-810d2dcdf7c0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
