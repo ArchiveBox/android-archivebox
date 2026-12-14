@@ -1,0 +1,48 @@
+name: Verify the Android app
+description: Build the original APKs and run the normal tests with the caller's package route.
+inputs:
+  version_name:
+    description: Resolved app version name.
+    required: true
+  version_code:
+    description: Resolved app version code.
+    required: true
+  proxy_packages:
+    description: Require the caller's ArchiveBox Proxy for package fetches.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+    - name: Trust archivebox-proxy for Android SDK and route Gradle Java downloads
+      if: inputs.proxy_packages == 'true'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/java-proxy.sh"
+    - uses: android-actions/setup-android@v4.0.4
+      with:
+        packages: 'platform-tools build-tools;36.0.0 platforms;android-37.0'
+        log-accepted-android-sdk-licenses: false
+    - uses: gradle/actions/setup-gradle@v6
+    - name: Compile, lint, and test
+      shell: bash
+      env:
+        VERSION_NAME: ${{ inputs.version_name }}
+        VERSION_CODE: ${{ inputs.version_code }}
+      run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest "-PversionName=$VERSION_NAME" "-PversionCode=$VERSION_CODE"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: android-test-apks
+        path: |
+          app/build/outputs/apk/debug/*.apk
+          app/build/outputs/apk/androidTest/debug/*.apk
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: android-verification-reports
+        path: |
+          app/build/reports/
+          app/build/test-results/

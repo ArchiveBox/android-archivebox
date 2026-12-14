@@ -36,6 +36,10 @@ jobs:
       changed: ${{ steps.check.outputs.changed }}
       key: ${{ steps.check.outputs.key }}
       backend: ${{ steps.check.outputs.backend }}
+      trusted_verify: >-
+        ${{ github.repository == 'ArchiveBox/android-archivebox' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule' ||
+            (github.event_name == 'workflow_dispatch' && (inputs.capture_gallery || inputs.archivebox_version != ''))) }}
     steps:
       - id: check
         # Stable server releases also need the real app journey against that
@@ -66,37 +70,62 @@ jobs:
       - id: version
         run: node scripts/release-version.mjs
 
-  verify:
-    needs: version
+  verify_direct:
+    name: Android verification (direct)
+    needs: [changes, version]
+    if: needs.changes.outputs.trusted_verify == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: ./.github/actions/verify-android
         with:
-          distribution: temurin
-          java-version: 21
-      - uses: android-actions/setup-android@v4.0.4
+          version_name: ${{ needs.version.outputs.name }}
+          version_code: ${{ needs.version.outputs.code }}
+
+  verify_proxy:
+    name: Android verification (ArchiveBox Proxy)
+    needs: [changes, version]
+    if: needs.changes.outputs.trusted_verify == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Set up archivebox-proxy
+        uses: ArchiveBox/monorepo/.github/actions/setup-archivebox-proxy@8d20a393beded1e1424e23215a4be121f9975b0f
         with:
-          packages: 'platform-tools build-tools;36.0.0 platforms;android-37.0'
-          log-accepted-android-sdk-licenses: false
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Compile, lint, and test
-        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest -PversionName=${{ needs.version.outputs.name }} -PversionCode=${{ needs.version.outputs.code }}
-      - uses: actions/upload-artifact@v7
+          proxy: ${{ vars.ARCHIVEBOX_PROXY_TAILNET_URL }}
+          ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
+          tailscale-tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
+          tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
+          tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/verify-android
         with:
-          name: android-test-apks
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/androidTest/debug/*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: android-verification-reports
-          path: |
-            app/build/reports/
-            app/build/test-results/
+          version_name: ${{ needs.version.outputs.name }}
+          version_code: ${{ needs.version.outputs.code }}
+          proxy_packages: 'true'
+
+  verify:
+    # Keep the one required check and preserve the capture/release dependency.
+    # A skipped sibling must not turn a failed selected verifier into success.
+    needs: [changes, version, verify_direct, verify_proxy]
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the selected Android verification to pass
+        env:
+          TRUSTED_ROUTE: ${{ needs.changes.outputs.trusted_verify }}
+          DIRECT_RESULT: ${{ needs.verify_direct.result }}
+          PROXY_RESULT: ${{ needs.verify_proxy.result }}
+        run: |
+          case "$TRUSTED_ROUTE:$DIRECT_RESULT:$PROXY_RESULT" in
+            false:success:skipped|true:skipped:success) ;;
+            *) echo "Android verification did not pass"; exit 1 ;;
+          esac
 
   capture:
     needs: [changes, verify]
