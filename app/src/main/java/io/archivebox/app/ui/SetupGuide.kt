@@ -23,6 +23,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.archivebox.app.data.LocalServer
+import io.archivebox.app.data.ArchiveRepository
 import androidx.compose.ui.unit.dp
 
 /**
@@ -30,7 +35,7 @@ import androidx.compose.ui.unit.dp
  * then hands connection and discovery to Connection Settings through the existing callback.
  */
 @Composable
-internal fun SetupGuide(onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover: () -> Unit = onConnect) {
+internal fun SetupGuide(onLocal: () -> Unit, onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover: () -> Unit = onConnect) {
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     val guideScrollState = remember(route) { androidx.compose.foundation.ScrollState(0) }
     BackHandler(route != null) {
@@ -47,13 +52,13 @@ internal fun SetupGuide(onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover
             if (route == null) {
                 SetupWelcome(onDismiss = onDismiss, onDiscover = onDiscover)
             } else if (route == "choices") {
-                SetupChoices(onBack = { route = null }, onConnect = onConnect) { route = it }
+                SetupChoices(onBack = { route = null }, onConnect = onConnect, onLocal = onLocal) { route = it }
             } else {
                 SetupDetail(route!!, onBack = { route = "choices" }, onConnect = onConnect)
             }
         }
 
-        Surface(tonalElevation = 3.dp) {
+        if (route != "choices") Surface(tonalElevation = 3.dp) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -76,13 +81,7 @@ internal fun SetupGuide(onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover
                         Button(
                             onClick = { route = "choices" },
                             modifier = Modifier.fillMaxWidth().testTag("setup.choose"),
-                        ) { Text("Set up a new server") }
-                    }
-                    "choices" -> {
-                        OutlinedButton(
-                            onClick = onConnect,
-                            modifier = Modifier.fillMaxWidth().testTag("setup.skip"),
-                        ) { Text("Connect to existing server") }
+                        ) { Text("Set up ArchiveBox") }
                     }
                     else -> {
                         Button(
@@ -116,7 +115,7 @@ private fun SetupWelcome(onDismiss: () -> Unit, onDiscover: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(
-        "Your archive needs a home. A server is the computer that saves and stores your pages. It can be your computer, another machine you manage, or a paid hosting service.",
+        "Your archive needs a home. You can save pages on this device or connect to another computer.",
         style = MaterialTheme.typography.bodyLarge,
     )
     ArchiveDiagram()
@@ -127,51 +126,77 @@ private fun SetupWelcome(onDismiss: () -> Unit, onDiscover: () -> Unit) {
 }
 
 @Composable
-private fun SetupChoices(onBack: () -> Unit, onConnect: () -> Unit, onChoice: (String) -> Unit) {
-    SetupHeader(onBack)
-    SetupHeading(
-        "Choose a home for your archive",
-        "ArchiveBox is free and open source. You can use a computer you own or pay a company to host it.",
-    )
-    SetupChoice(
-        "Use a Mac",
-        "Keep the files on a Mac you own. Connecting this phone also needs network setup.",
-        Icons.Outlined.DesktopWindows,
-        "mac",
-        onChoice,
-    )
-    SetupChoice(
-        "Use a hosting service",
-        "Keep your archive online without leaving a computer on at home. Paid separately.",
-        Icons.Outlined.Cloud,
-        "hosting",
-        onChoice,
-    )
-    Text("Install it yourself", style = MaterialTheme.typography.titleMedium)
-    SetupChoice(
-        "Docker Compose",
-        "For a computer, NAS, or cloud server you manage. Includes archiving tools.",
-        Icons.Outlined.Inventory2,
-        "docker",
-        onChoice,
-    )
-    SetupChoice(
-        "Python / uv / pip",
-        "For terminal users who want to manage the installation and dependencies.",
-        Icons.Outlined.Terminal,
-        "python",
-        onChoice,
-    )
-    Text(
-        "Someone setting this up for you? Ask them for your ArchiveBox server address and an API key, then choose “Connect to existing server”.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun SetupChoices(onBack: () -> Unit, onConnect: () -> Unit, onLocal: () -> Unit, onChoice: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SetupHeader(onBack)
+        Text("Where do you want your data to live?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Your server is the device that downloads web pages and stores your archive.")
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((icon, text) in listOf(
+                Icons.Outlined.Power to "On and plugged in most of the time",
+                Icons.Outlined.Memory to ">2 GB RAM (ideally >4 GB) · >50 GB free storage",
+            )) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, Modifier.size(16.dp))
+                    Text(text, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SetupChoice("This device", Icons.Outlined.Smartphone, "local", "BETA", "Save pages here while the app is open.", onLocal)
+            SetupChoice("Remote server", Icons.Outlined.Dns, "remote", "Recommended", "Connect to your Mac or another server.", onConnect)
+        }
+        Text("Set up another device", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SetupChoice("iOS", Icons.Outlined.PhoneIphone, "ios") { onChoice("ios") }
+            SetupChoice("Android", Icons.Outlined.Android, "android") { onChoice("android") }
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SetupChoice("Mac", Icons.Outlined.LaptopMac, "mac") { onChoice("mac") }
+            SetupChoice("Windows", Icons.Outlined.Window, "windows") { onChoice("windows") }
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SetupChoice("Linux", Icons.Outlined.Terminal, "python") { onChoice("python") }
+            SetupChoice("Docker", Icons.Outlined.Inventory2, "docker") { onChoice("docker") }
+        }
+    }
+}
+
+@Composable
+internal fun LocalServerSetup(host: LocalServer, repository: ArchiveRepository, needsPassword: Boolean, onBack: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    BackHandler(onBack = onBack)
+    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SetupHeader(onBack)
+        Text("Run Server Locally", style = MaterialTheme.typography.headlineMedium)
+        if (host.status != null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(host.status.orEmpty())
+        } else {
+            if (!host.installed) Text("Download ArchiveBox (984 MB) to save pages on this device.")
+            if (needsPassword) {
+                Text("Administrator: admin")
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Administrator password") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("local.password"))
+            }
+            host.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = { host.start(repository, password); password = "" },
+                enabled = !needsPassword || (password.isNotBlank() && password.none { it == '\n' || it == '\r' }),
+                modifier = Modifier.testTag("local.start")) {
+                Text(if (host.installed) "Start Server" else "Download and Start")
+            }
+        }
+    }
 }
 
 @Composable
 private fun SetupDetail(route: String, onBack: () -> Unit, onConnect: () -> Unit) {
     val context = LocalContext.current
     val docs = when (route) {
+        "ios" -> "https://app.archivebox.io/"
+        "android" -> "https://android.archivebox.io/"
+        "windows" -> "https://windows.archivebox.io/"
         "mac" -> "https://app.archivebox.io/#your-server-your-choice"
         else -> "https://github.com/ArchiveBox/ArchiveBox#quickstart"
     }
@@ -180,7 +205,9 @@ private fun SetupDetail(route: String, onBack: () -> Unit, onConnect: () -> Unit
         SetupHeader(onBack)
         when (route) {
             "mac" -> MacSetup(onConnect)
-            "hosting" -> HostingSetup()
+            "ios" -> SetupHeading("ArchiveBox for iOS", "Open ArchiveBox on your iPhone or iPad. Choose Set up ArchiveBox to save pages there or connect to your server.")
+            "android" -> SetupHeading("ArchiveBox for Android", "Open ArchiveBox on your other device. Choose Set up ArchiveBox, then This device or Remote server.")
+            "windows" -> SetupHeading("Keep your archive on Windows", "Extract the ZIP and open ArchiveBox.exe. Choose This PC to create an administrator account.")
             "docker" -> DockerSetup()
             "python" -> PythonSetup()
         }
@@ -190,7 +217,7 @@ private fun SetupDetail(route: String, onBack: () -> Unit, onConnect: () -> Unit
         ) {
             Icon(Icons.Outlined.OpenInNew, null)
             Spacer(Modifier.width(8.dp))
-            Text(if (route == "mac") "Mac server setup guide" else "Full README: Docker, NAS, and install options")
+            Text(if (route == "mac") "Mac server setup guide" else "Open setup guide")
         }
     }
 }
@@ -211,34 +238,6 @@ private fun MacSetup(onConnect: () -> Unit) {
     GuideStep("3", "Connect this app", "Return to Connection Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
     GuideNote("Using an Android phone or another computer?", "In ArchiveBox Server’s Settings, choose Connect my devices. Keep the Mac awake and reachable over Wi-Fi or your VPN. Choose Find a server in Connection Settings, or enter the address shown on the Mac.")
     NetworkAdvice(onConnect)
-}
-
-@Composable
-private fun HostingSetup() {
-    SetupHeading(
-        "Let a hosting service run it",
-        "Your archive lives on the provider’s computers, so your home computer can be off. You pay the provider for hosting and storage.",
-    )
-    GuideStep("1", "Choose a provider", "Look for an ArchiveBox installation with support for version 0.9 or later and API keys, which this app requires. Confirm compatibility before paying.")
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Providers listed in the ArchiveBox README", style = MaterialTheme.typography.titleMedium)
-            ExternalLink("Elestio ↗", "https://elest.io/open-source/archivebox")
-            ExternalLink("PikaPods ↗", "https://www.pikapods.com/pods?run=archivebox")
-            ExternalLink("Stellar Hosted ↗", "https://www.stellarhosted.com/archivebox/")
-            Text(
-                "Compare current prices, storage, backups, and help with setup on their sites. These are independent services; hosting is separate from this free app.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-    GuideStep("2", "Set up ArchiveBox with them", "Follow the provider’s setup instructions and sign in to your new ArchiveBox website. Keep its web address and your account details.")
-    GuideStep("3", "Come back and connect", "Enter that web address in Connection Settings. Choose Get Key to create an API key on your server, then paste it into this app.")
-    Text(
-        "Renting an empty cloud computer (a VPS) is another option, but you’ll need to install and maintain ArchiveBox yourself. Use the Docker guide for that route.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 @Composable
@@ -328,15 +327,20 @@ private fun SetupHeading(title: String, description: String) {
 }
 
 @Composable
-private fun SetupChoice(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, route: String, onChoice: (String) -> Unit) {
-    OutlinedCard(onClick = { onChoice(route) }, modifier = Modifier.fillMaxWidth().testTag("setup.$route")) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun RowScope.SetupChoice(title: String, icon: ImageVector, route: String, badge: String? = null,
+                                  subtitle: String? = null, action: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Card(onClick = action, modifier = Modifier.weight(1f).fillMaxHeight().testTag("setup.$route"),
+        colors = CardDefaults.cardColors(containerColor = primary.copy(alpha = if (badge == null) 0.05f else 0.1f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.2f))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, Modifier.size(if (badge == null) 26.dp else 38.dp), tint = primary)
+            Text(title, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (badge != null) Surface(color = primary.copy(alpha = 0.1f), shape = RoundedCornerShape(16.dp)) {
+                Text(badge, color = primary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
             }
-            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

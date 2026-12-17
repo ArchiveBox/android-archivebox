@@ -83,6 +83,29 @@ internal class NavigationState : ViewModel() {
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf("Archive") }
     var showGuide by rememberSaveable { mutableStateOf(false) }
+    val local: LocalServer = viewModel()
+    var localSetup by rememberSaveable { mutableStateOf(false) }
+    var skipLocal by remember(connection?.id) { mutableStateOf(false) }
+    val savedLocal = connection?.server == local.address && local.installed
+    // Start the same loopback listener before the client or share sheet
+    // attempts a saved connection. Never send its key to an unbound port.
+    if (localSetup || (savedLocal && !local.running && !skipLocal)) {
+        LaunchedEffect(localSetup, local.running, local.status, savedLocal) {
+            if (savedLocal && local.running && local.status == null) {
+                showGuide = false
+                localSetup = false
+                screen = "Archive"
+            } else if (savedLocal && !localSetup && local.error == null) local.start(repository, "")
+        }
+        val needsPassword = !local.installed || registry.servers.none { it.server == local.address }
+        LocalServerSetup(local, repository, needsPassword) {
+            local.stop()
+            localSetup = false
+            skipLocal = true
+            showGuide = true
+        }
+        return
+    }
     var discoverOnOpen by rememberSaveable { mutableStateOf(false) }
     var browserPath by rememberSaveable { mutableStateOf<String?>(null) }
     var browserTitle by rememberSaveable { mutableStateOf("") }
@@ -180,7 +203,7 @@ internal class NavigationState : ViewModel() {
         onConsumed()
     }
     if ((!setupDismissed && connection == null && incoming == null && shareRequest == null && connectionRequest == null) || showGuide) {
-        SetupGuide(onConnect = { scope.launch { repository.dismissSetup(); showGuide = false; screen = "Settings" } }, onDiscover = {
+        SetupGuide(onLocal = { localSetup = true }, onConnect = { scope.launch { repository.dismissSetup(); showGuide = false; screen = "Settings" } }, onDiscover = {
             repository.dismissSetup(); showGuide = false; discoverOnOpen = true; screen = "Settings"
         }, onDismiss = {
             scope.launch { repository.dismissSetup(); showGuide = false }

@@ -102,10 +102,10 @@ class ClientParityTest {
         if (compose.onAllNodesWithTag("setup.skip").fetchSemanticsNodes().isEmpty()) { click("tab.Archive"); click("setup.reopen") }
         shot("setup")
         click("setup.choose")
-        for (route in listOf("mac", "hosting", "docker", "python")) {
+        for (route in listOf("ios", "android", "mac", "windows", "docker", "python")) {
             click("setup.$route", scroll = true); await("guide.$route"); shot("setup-$route"); click("guide.back", scroll = true)
         }
-        click("setup.skip")
+        click("setup.remote", scroll = true)
         fill("connection.hints", first)
         // An already-granted LAN permission starts discovery on entry. Wait for
         // its sweep to finish so this second sweep actually receives the typed hint.

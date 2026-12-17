@@ -50,6 +50,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.java-websocket:Java-WebSocket:1.6.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
@@ -64,3 +65,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+val prepareUnkernel by tasks.registering(Exec::class) {
+    inputs.file(rootProject.file("scripts/prepare-unkernel.mjs"))
+    outputs.dir(layout.buildDirectory.dir("unkernel/Unkernel"))
+    workingDir(rootProject.projectDir)
+    commandLine("node", "scripts/prepare-unkernel.mjs")
+}
+android.sourceSets.getByName("main").assets.srcDir("build/unkernel/Unkernel")
+tasks.named("preBuild") { dependsOn(prepareUnkernel) }

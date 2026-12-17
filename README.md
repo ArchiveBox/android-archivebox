@@ -7,7 +7,7 @@
 <p><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT license"></a> <img src="https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 9 and later"> <img src="https://img.shields.io/badge/Kotlin-Jetpack_Compose-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin and Jetpack Compose"> <a href="https://github.com/ArchiveBox/android-archivebox/stargazers"><img src="https://img.shields.io/github/stars/ArchiveBox/android-archivebox?label=Star%20on%20GitHub" alt="Star on GitHub"></a></p>
 <p><a href="https://github.com/ArchiveBox/android-archivebox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ArchiveBox/android-archivebox/ci.yml?branch=main&amp;label=Build%20%26%20release" alt="Live main-branch build and release status"></a> <a href="https://github.com/ArchiveBox/android-archivebox/releases"><img src="https://img.shields.io/github/v/release/ArchiveBox/android-archivebox?label=Latest%20release&amp;color=9b2854" alt="Latest published GitHub release"></a></p>
 <p><a href="https://android.archivebox.io/">Website</a> &nbsp; · &nbsp; <a href="#get-started">Get started</a> &nbsp; · &nbsp; <a href="https://android.archivebox.io/screenshots/">Screenshots</a> &nbsp; · &nbsp; <a href="https://github.com/ArchiveBox/android-archivebox/issues">Feedback</a></p>
-<sub>Android 9+ · Requires a reachable ArchiveBox server · Google Play listing not yet available</sub>
+<sub>Android 9+ · Local server (beta) or remote server · Google Play listing not yet available</sub>
 </div>
 
 <br>
@@ -21,7 +21,7 @@
 <br><sub>Your collection &nbsp; · &nbsp; Share and tag &nbsp; · &nbsp; Find it again<br>Captured from the Android app. Refreshed twice daily when the app or server changes.</sub>
 </p>
 
-**[ArchiveBox](https://archivebox.io/) saves copies of websites so you can revisit them after they change or disappear.** ArchiveBox for Android brings saving, search, and your collection to your phone and tablet. The server stores the archive; the app keeps it close.
+**[ArchiveBox](https://archivebox.io/) saves copies of websites so you can revisit them after they change or disappear.** ArchiveBox for Android brings saving, search, and your collection to your phone and tablet. Keep your archive on this device or connect to another computer.
 
 - 📥 **Share it. Keep it.** Send links from browsers, messages, and other apps through Android’s share menu.
 - 🏷️ **A place for every link.** Add tags as you save, with suggestions from your server and recent tags.
@@ -33,11 +33,11 @@
 ## Get started
 
 1. **Install the beta.** Download [ArchiveBox-Android.apk](https://github.com/ArchiveBox/android-archivebox/releases/latest/download/ArchiveBox-Android.apk) from GitHub Releases. Android may ask you to allow installation from your browser. Release downloads appear after the first successful signed release.
-2. **Choose a home for your archive.** Run [ArchiveBox Server](https://github.com/ArchiveBox/ArchiveBox/wiki/Quickstart) on your computer, home server, or hosting provider. Already set up? Choose **Connect to existing server** in the first-run guide.
-3. **Connect.** Open **Connection Settings**, enter a server URL and API key, and verify the connection. Use the address reachable from your phone; `localhost` refers to the phone itself.
+2. **Choose a home for your archive.** Select **This device** to run ArchiveBox locally with Unkernel or **Remote server** to connect to [ArchiveBox Server](https://github.com/ArchiveBox/ArchiveBox/wiki/Quickstart) on another computer.
+3. **Connect.** For local setup, choose an administrator password and download the 984 MB system image. For a remote server, enter its URL and API key in **Connection Settings**.
 4. **Save your first link.** In your browser or another app, tap **Share → ArchiveBox**, add tags, and save. Open Search or Snapshots to find it after the server finishes archiving.
 
-The app is a client. Your server must be awake and reachable for saving, search, and browsing. ArchiveBox server features and administration permissions determine which server pages are available.
+Local archiving uses Android System WebView with WebAssembly JSPI support. Keep the app open while archiving. A remote server must be awake and reachable for saving, search, and browsing.
 
 ## A better share flow
 
@@ -65,7 +65,7 @@ Twice-daily automation captures the running Android app when its source or the A
 
 ## Build from source
 
-Install JDK 17 and the Android SDK components required by [the app build](app/build.gradle.kts). Use Android Studio to import this repository, or:
+Install JDK 17, Node.js 22 or later with npm, the sqlite3 CLI, and the Android SDK components required by [the app build](app/build.gradle.kts). Use Android Studio to import this repository, or:
 
 ```sh
 git clone https://github.com/ArchiveBox/android-archivebox.git

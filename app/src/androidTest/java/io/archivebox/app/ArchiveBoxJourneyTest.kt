@@ -157,7 +157,7 @@ class ArchiveBoxJourneyTest {
         await("guide.docker")
         shot("setup-docker")
         click("guide.back")
-        click("setup.skip")
+        click("setup.remote", scroll = true)
         fill("connection.url", server)
         fill("connection.token", "invalid-android-acceptance-key")
         click("connection.save", scroll = true)
