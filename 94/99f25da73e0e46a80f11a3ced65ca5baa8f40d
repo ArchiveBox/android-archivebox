@@ -1,0 +1,49 @@
+README.md
+  s_8e9723319aa27b::t_6e2d31e2b41eae 10,24,36-37,40,68
+app/build.gradle.kts
+  s_88eb1ab366813f::t_df7f13cfa5e41c 53,68-76
+app/src/androidTest/java/io/archivebox/app/ArchiveBoxJourneyTest.kt
+  s_cbdca2b452bda0::t_da3106d655ffdb 160
+app/src/androidTest/java/io/archivebox/app/ClientParityTest.kt
+  s_cbdca2b452bda0::t_9cda60805c262f 105,108
+app/src/main/java/io/archivebox/app/data/LocalServer.kt
+  s_8e9723319aa27b::t_f3805d72528e27 1-305
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_8e9723319aa27b::t_fd136232f4804e 86-108,206
+app/src/main/java/io/archivebox/app/ui/SetupGuide.kt
+  s_8e9723319aa27b::t_6a42c5df1a2bae 26-30,38,55,61,84,118,129-190,197-199,208-210,220,330-341,343
+scripts/prepare-unkernel.mjs
+  s_8e9723319aa27b::t_2e00f5c46b11c5 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9499f25da73e0e46a80f11a3ced65ca5baa8f40d",
+  "prompts": {},
+  "sessions": {
+    "s_88eb1ab366813f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283df-194a-7342-8450-526a411dc361",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_cbdca2b452bda0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833e-00e5-77a2-9dfc-27f323d09db5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
