@@ -36,14 +36,16 @@ with socket.socket() as sock:
 PYPORT
 )
 abx config --set SEARCH_BACKEND_ENGINE=sqlite SEARCH_BACKEND_SONIC_ENABLED=False \
-    SEARCH_BACKEND_SQLITE_ENABLED=True PLUGINS=title,headers,wget,screenshot,search_backend_sqlite,opencode \
+    SEARCH_BACKEND_SQLITE_ENABLED=True PLUGINS= \
     OPENCODE_ENABLED=True "OPENCODE_PORT=$opencode_port"
 abx persona create 'Research browser'
 abx install opencode --binproviders=env,pnpm
-abx install chrome wget title headers screenshot
+# Install the full persona defaults so the gallery exercises the same
+# captures that users get when adding URLs from the app.
+abx install
 # Known-content UI assertions use a maintained public fixture shared with the
 # downloader tests, rather than marketing pages that have begun rate limiting.
-abx add --depth=0 --tag=reference,research --plugins=title,headers,wget,screenshot,search_backend_sqlite \
+abx add --depth=0 --tag=reference,research \
     https://cowpig.github.io/about/ https://cowpig.github.io/
 server_pid=''
 complete=0
