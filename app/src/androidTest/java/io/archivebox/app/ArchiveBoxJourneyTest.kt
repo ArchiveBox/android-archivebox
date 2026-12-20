@@ -39,7 +39,7 @@ import java.net.URLEncoder
 @RunWith(AndroidJUnit4::class)
 class ArchiveBoxJourneyTest {
     private companion object {
-        const val PROVIDER_SETUP_TEXT = "Set up your preferred model provider first"
+        const val PROVIDER_SETUP_TEXT = "Open LLM Provider API Keys to set up a provider or choose a model in the chat box."
         val currentPath = Atoms.script(
             "function() { return window.location.pathname; }",
             Atoms.castOrDie(String::class.java),
@@ -373,8 +373,7 @@ class ArchiveBoxJourneyTest {
                 // test hooks or accepting a screenshot-only assertion.
                 val providerPrompt = findElement(
                     Locator.XPATH,
-                    "//*[contains(normalize-space(.), '$PROVIDER_SETUP_TEXT') and " +
-                        "not(.//*[contains(normalize-space(.), '$PROVIDER_SETUP_TEXT')])]",
+                    "//*[@id='opencode-agent-welcome']//p[a[@data-opencode-providers]]",
                 )
                 onWebView()
                     .withElement(providerPrompt)
