@@ -9,7 +9,9 @@ if [[ -n "$(ls -A "$data")" ]]; then
     echo "Refusing to reuse a nonempty screenshot collection: $data" >&2
     exit 1
 fi
-port=${SCREENSHOT_SERVER_PORT:-5797}
+# Keep the signed-in archive on adb reverse. The app hides saved servers from
+# discovery, and the emulator's LAN address must be its own API origin.
+port=${SCREENSHOT_SERVER_PORT:-5798}
 export BASE_URL="http://127.0.0.1:$port" BIND_ADDR="127.0.0.1:$port"
 export SCREENSHOT_USERNAME=android-captures
 export SCREENSHOT_PASSWORD
@@ -18,6 +20,8 @@ uv run --no-sync --project "$backend" python - "$port" <<'PY'
 import socket, sys
 with socket.socket() as sock:
     sock.bind(('127.0.0.1', int(sys.argv[1])))
+    with socket.socket() as nearby:
+        nearby.bind(('127.0.0.1', 5797))
 PY
 cd "$data"
 abx() { uv run --no-sync --project "$backend" archivebox "$@"; }
@@ -48,24 +52,42 @@ abx install
 abx add --depth=0 --tag=reference,research \
     https://cowpig.github.io/about/ https://cowpig.github.io/
 server_pid=''
+discovery_pid=''
 complete=0
 cleanup() {
+    if [[ "$complete" != 1 && -n "$discovery_pid" ]]; then
+        kill "$discovery_pid" 2>/dev/null || true
+    fi
     if [[ "$complete" != 1 && -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
+mkdir "$data/nearby"
+(
+    cd "$data/nearby"
+    BASE_URL=http://10.0.2.2:5797 BIND_ADDR=127.0.0.1:5797 abx init --quick
+    exec nohup env BASE_URL=http://10.0.2.2:5797 BIND_ADDR=127.0.0.1:5797 \
+        uv run --no-sync --project "$backend" archivebox manage runserver 127.0.0.1:5797 --noreload
+) > "$data/discovery.log" 2>&1 < /dev/null &
+discovery_pid=$!
+printf '%s\n' "$discovery_pid" > "$data/discovery.pid"
 nohup uv run --no-sync --project "$backend" archivebox server "$BIND_ADDR" \
     > "$data/server.log" 2>&1 < /dev/null &
 server_pid=$!
 printf '%s\n' "$server_pid" > "$data/server.pid"
 ready=0
 for _attempt in $(seq 1 60); do
+    if ! kill -0 "$discovery_pid" 2>/dev/null; then
+        tail -100 "$data/discovery.log" >&2
+        exit 1
+    fi
     if ! kill -0 "$server_pid" 2>/dev/null; then
         tail -100 "$data/server.log" >&2
         exit 1
     fi
-    if curl --fail --silent --max-time 2 "$BASE_URL/api/v1/openapi.json" > "$data/openapi.json"; then
+    if curl --fail --silent --max-time 2 "$BASE_URL/api/v1/openapi.json" > "$data/openapi.json" &&
+       curl --fail --silent --max-time 2 -H 'Host: 10.0.2.2:5797' http://127.0.0.1:5797/api/v1/openapi.json > /dev/null; then
         ready=1
         break
     fi
