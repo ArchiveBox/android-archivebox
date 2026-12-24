@@ -2,6 +2,7 @@ package io.archivebox.app.data
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.res.AssetManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -14,6 +15,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.java_websocket.WebSocket
 import org.java_websocket.handshake.ClientHandshake
 import org.java_websocket.server.WebSocketServer
@@ -28,14 +30,18 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
-private const val version = "0.9.80rc5-7ce384f4769b"
 private const val diskSize = 8L shl 30
 private val loopback = InetAddress.getByName("127.0.0.1")
 
 // Keep one WebView across navigation and configuration changes. Only the
 // packaged launcher can reach its bridge, never server or archived pages.
 class LocalServer(private val app: Application) : AndroidViewModel(app) {
+    // The prebooted worker and its Linux disk must use the same release.
+    private val pin = JSONObject(app.assets.open("core-image.json").bufferedReader().use { it.readText() })
+    private val version = pin.getString("version")
+    val imageSize = android.text.format.Formatter.formatShortFileSize(app, pin.getLong("imageSize"))
     private val prefs = app.getSharedPreferences("archivebox", 0)
     private val directory = File(app.noBackupFilesDir, "ArchiveBox")
     private val disk = File(directory, "archivebox.img")
@@ -57,14 +63,28 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     private fun download() {
         directory.mkdirs()
         if (image.isFile) return
-        val url = "https://vm.archivebox.io/runtime/artifacts/$version/archivebox.erofs"
+        // Live rotates its public disk on each deployment. Stream the exact
+        // layer used at build time and retain only its verified system image.
+        val repository = "archivebox/archivebox-unkernel"
+        val client = OkHttpClient()
+        val auth = "https://ghcr.io/token?service=ghcr.io&scope=repository:$repository:pull"
+        val token = client.newCall(Request.Builder().url(auth).build()).execute().use {
+            check(it.isSuccessful) { "Registry authorization failed (HTTP ${it.code})" }
+            JSONObject(it.body.string()).getString("token")
+        }
+        val url = "https://ghcr.io/v2/$repository/blobs/${pin.getString("layerDigest")}"
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
         val partial = File(directory, "download.partial")
         val hash = MessageDigest.getInstance("SHA-256")
-        OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { response ->
+        client.newCall(request).execute().use { response ->
             check(response.code == 200) { "Download failed (HTTP ${response.code})" }
-            partial.outputStream().use { DigestInputStream(response.body.byteStream(), hash).copyTo(it, 262144) }
+            TarArchiveInputStream(GZIPInputStream(response.body.byteStream(), 262144)).use { tar ->
+                val entry = generateSequence { tar.nextEntry }.first { it.name == "guest/archivebox.erofs" }
+                check(entry.isFile && entry.size == pin.getLong("imageSize"))
+                partial.outputStream().use { DigestInputStream(tar, hash).copyTo(it, 262144) }
+            }
         }
-        check(hash.digest().joinToString("") { "%02x".format(it) } == "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8") {
+        check(hash.digest().joinToString("") { "%02x".format(it) } == pin.getString("digest")) {
             "Could not verify the ArchiveBox download."
         }
         check(partial.renameTo(image))
@@ -83,7 +103,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) { download() }
                     status = "Starting Linux…"
                     val host = withContext(Dispatchers.IO) {
-                        GuestBridge(image, disk, prefs.getInt("localServerPort", 0))
+                        GuestBridge(image, disk, prefs.getInt("localServerPort", 0), app.assets)
                     }
                     bridge = host
                     host.start()
@@ -111,7 +131,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
         val result = CompletableDeferred<String>()
         val options = JSONObject().put("origin", address.trimEnd('/')).put("password", password).put("fresh", fresh)
             .put("secret", host.secret).put("endpoint", "ws://127.0.0.1:${host.port}/")
-            .put("imageSize", image.length()).put("diskSize", diskSize)
+            .put("imageSize", image.length()).put("diskSize", diskSize).put("identity", pin.getString("digest"))
         page = WebView(app).apply {
             settings.javaScriptEnabled = true
             addJavascriptInterface(object {
@@ -162,7 +182,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     override fun onCleared() = stop()
 }
 
-private class GuestBridge(val image: File, val disk: File, port: Int) : WebSocketServer(InetSocketAddress(loopback, 0), 2) {
+private class GuestBridge(val image: File, val disk: File, port: Int, private val assets: AssetManager) : WebSocketServer(InetSocketAddress(loopback, 0), 2) {
     val secret = UUID.randomUUID().toString()
     val http = ServerSocket(port, 32, loopback)
     val listening = CompletableDeferred<Unit>()
@@ -192,6 +212,21 @@ private class GuestBridge(val image: File, val disk: File, port: Int) : WebSocke
                 val hello = JSONArray(withTimeout(10000) { frames.receive() } as String)
                 require(hello.getString(0) == secret)
                 when (hello.getString(1)) {
+                    "collection" -> {
+                        // Stream the signed template in chunks so the socket queue
+                        // doesn't hold a second copy of the VM snapshot.
+                        assets.open("collection.bin").use { input ->
+                            val chunk = ByteArray(1024 * 1024)
+                            while (ws.isOpen) {
+                                val count = input.read(chunk)
+                                if (count < 0) break
+                                while (ws.hasBufferedData() && ws.isOpen) delay(1)
+                                ws.send(chunk.copyOf(count))
+                            }
+                        }
+                        ws.send("end")
+                        frames.receiveCatching()
+                    }
                     "disk" -> diskIO(ws, frames)
                     "ready" -> {
                         ws.send("ready")

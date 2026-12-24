@@ -34,7 +34,7 @@
 
 1. **Install the beta.** Download [ArchiveBox-Android.apk](https://github.com/ArchiveBox/android-archivebox/releases/latest/download/ArchiveBox-Android.apk) from GitHub Releases. Android may ask you to allow installation from your browser. Release downloads appear after the first successful signed release.
 2. **Choose a home for your archive.** Select **This device** to run ArchiveBox locally with Unkernel or **Remote server** to connect to [ArchiveBox Server](https://github.com/ArchiveBox/ArchiveBox/wiki/Quickstart) on another computer.
-3. **Connect.** For local setup, choose an administrator password and download the 984 MB system image. For a remote server, enter its URL and API key in **Connection Settings**.
+3. **Connect.** For local setup, choose an administrator password and download the system image. For a remote server, enter its URL and API key in **Connection Settings**.
 4. **Save your first link.** In your browser or another app, tap **Share → ArchiveBox**, add tags, and save. Open Search or Snapshots to find it after the server finishes archiving.
 
 Local archiving uses Android System WebView with WebAssembly JSPI support. Keep the app open while archiving. A remote server must be awake and reachable for saving, search, and browsing.

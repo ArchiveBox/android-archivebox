@@ -174,7 +174,7 @@ internal fun LocalServerSetup(host: LocalServer, repository: ArchiveRepository, 
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(host.status.orEmpty())
         } else {
-            if (!host.installed) Text("Download ArchiveBox (984 MB) to save pages on this device.")
+            if (!host.installed) Text("Download ArchiveBox (${host.imageSize}) to save pages on this device.")
             if (needsPassword) {
                 Text("Administrator: admin")
                 OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Administrator password") },
