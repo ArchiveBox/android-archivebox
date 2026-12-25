@@ -1,0 +1,23 @@
+app/src/androidTest/java/io/archivebox/app/ArchiveBoxJourneyTest.kt
+  s_e2d50333f2035e::t_cd92d159c7c6dc 361-362
+app/src/androidTest/java/io/archivebox/app/VisualProfilesTest.kt
+  s_e2d50333f2035e::t_f654b9f88bdb7a 80-81,83-86
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_e2d50333f2035e::t_45e3b277ee44a3 215,221-222,231,405-421,456-457,537
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d8bf6553b61cfd16f32df3affac3e6c59a4a732",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
