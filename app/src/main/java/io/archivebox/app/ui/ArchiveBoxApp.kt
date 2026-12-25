@@ -37,20 +37,21 @@ import io.archivebox.app.data.*
 import kotlinx.coroutines.launch
 
 internal data class ServerRoute(val name: String, val path: String, val icon: ImageVector = Icons.Outlined.Folder)
+private val agentRoute = ServerRoute("AI Agent", "admin/agent/", Icons.Outlined.AutoAwesome)
+private val libraryRoute = ServerRoute("Library", SNAPSHOT_GRID_PATH, Icons.Outlined.LibraryBooks)
+// Keep the same Collection order on phones and tablets as on iOS and macOS.
 internal val collectionRoutes = listOf(
-    ServerRoute("Snapshots", SNAPSHOT_GRID_PATH, Icons.Outlined.CollectionsBookmark),
-    ServerRoute("AI Agent", "admin/agent/", Icons.Outlined.AutoAwesome),
-    ServerRoute("Crawl Jobs", "admin/crawls/crawl/", Icons.Outlined.TravelExplore),
-    ServerRoute("Scheduled Crawls", "admin/crawls/crawlschedule/", Icons.Outlined.CalendarMonth),
-    ServerRoute("Archive Results", "admin/core/archiveresult/", Icons.Outlined.Description),
-    ServerRoute("Tags", "admin/core/tag/", Icons.Outlined.Sell),
-    ServerRoute("Domains", "admin/domains/", Icons.Outlined.TravelExplore),
-    ServerRoute("Importers", "admin/importers/", Icons.Outlined.Downloading),
-)
-internal val adminRoutes = listOf(
-    ServerRoute("Admin", "admin/", Icons.Outlined.Dashboard),
-    ServerRoute("Users", "admin/auth/user/", Icons.Outlined.Group),
+    libraryRoute,
+    ServerRoute("Importers", "admin/importers/", Icons.Outlined.MoveToInbox),
+    ServerRoute("Domains", "admin/domains/", Icons.Outlined.Public),
     ServerRoute("Personas", "admin/personas/persona/", Icons.Outlined.AccountCircle),
+    ServerRoute("Scheduled Crawls", "admin/crawls/crawlschedule/", Icons.Outlined.CalendarMonth),
+    ServerRoute("Crawl Jobs", "admin/crawls/crawl/", Icons.Outlined.AccountTree),
+    ServerRoute("Tags", "admin/core/tag/", Icons.Outlined.Sell),
+)
+private val adminRoute = ServerRoute("Admin", "admin/", Icons.Outlined.NorthEast)
+internal val adminRoutes = listOf(
+    ServerRoute("Users", "admin/auth/user/", Icons.Outlined.Group),
     ServerRoute("API Keys", "admin/api/apitoken/", Icons.Outlined.Key),
     ServerRoute("Rules Engine", "admin/rules/", Icons.Outlined.Webhook),
     ServerRoute("Processes", "admin/machine/process/", Icons.Outlined.Memory),
@@ -59,6 +60,7 @@ internal val adminRoutes = listOf(
     ServerRoute("Binaries", "admin/machine/binary/", Icons.Outlined.Terminal),
     ServerRoute("Plugins", "admin/environment/plugins/", Icons.Outlined.Extension),
     ServerRoute("Workers", "admin/environment/workers/", Icons.Outlined.Settings),
+    ServerRoute("Archive Results", "admin/core/archiveresult/", Icons.Outlined.Description),
     ServerRoute("Logs", "admin/environment/logs/", Icons.Outlined.ReceiptLong),
 )
 
@@ -271,7 +273,7 @@ internal class NavigationState : ViewModel() {
                 topBar = {
                     // Keep native navigation compact so server content retains
                     // useful room even when the software keyboard is visible.
-                    TopAppBar(expandedHeight = 40.dp, title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Settings") "Connection Settings" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+                    TopAppBar(expandedHeight = 40.dp, title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
                         navigationIcon = { if (browserPath != null) IconButton(onClick = { navigateTo(screen, closeBrowser = true) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (!wide && screen == "Activity") IconButton(onClick = { navigateTo("Archive") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (phoneHome) IconButton(onClick = { scope.launch { menuState.scrollToItem(0) } }, modifier = Modifier.testTag("tab.Archive")) {
                             BrandMark()
                         } else if (!wide) BrandMark(Modifier.padding(start = 16.dp, end = 8.dp)) },
@@ -279,7 +281,7 @@ internal class NavigationState : ViewModel() {
                             if (phoneHome) {
                                 if (savedServers.size > 1) ServerSwitcher(connection, savedServers, switchServer, compact = true)
                                 IconButton(onClick = { navigateTo("Settings") }, modifier = Modifier.testTag("tab.Settings")) {
-                                    Icon(Icons.Outlined.Settings, "Connection Settings")
+                                    Icon(Icons.Outlined.Settings, "Settings")
                                 }
                             }
                             if (screen == "Archive") IconButton(onClick = { noteUserNavigation(); showGuide = true }, modifier = Modifier.testTag("setup.reopen")) { Icon(Icons.Outlined.HelpOutline, "Setup guide") }
@@ -348,8 +350,8 @@ internal class NavigationState : ViewModel() {
                             onTransfer = { menu ->
                                 noteUserNavigation()
                                 transferMenu = menu
-                                browserTitle = "Snapshots"
-                                browserPath = SNAPSHOT_GRID_PATH
+                                browserTitle = libraryRoute.name
+                                browserPath = libraryRoute.path
                             },
                             onRoute = { noteUserNavigation(); transferMenu = null; browserTitle = it.name; browserPath = it.path })
                     }
@@ -381,13 +383,13 @@ internal class NavigationState : ViewModel() {
     onActivity: () -> Unit, onConnect: () -> Unit, onTransfer: (SnapshotTransferMenu) -> Unit, onRoute: (ServerRoute) -> Unit,
 ) {
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize().testTag("home"), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("home"), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!phoneHome) item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onAdd, modifier = Modifier.testTag("home.add")) {
                     Icon(Icons.Outlined.Add, null)
                     Spacer(Modifier.width(4.dp))
-                    Text("Add")
+                    Text("Add URLs")
                 }
                 OutlinedButton(onClick = { onTransfer(SnapshotTransferMenu.Import) }, enabled = connection != null, modifier = Modifier.testTag("home.import")) {
                     Text("Import")
@@ -403,22 +405,35 @@ internal class NavigationState : ViewModel() {
         if (!phoneHome && servers.size > 1) item { ServerSwitcher(connection, servers, onSwitch) }
         if (!phoneHome) item { SearchEntry(onSearch, Modifier.fillMaxWidth()) }
         if (phoneHome && connection != null) item { HomeProgressStrip(progress, onActivity) }
+        item { RouteRow(agentRoute, connection != null) { onRoute(agentRoute) } }
         item { SectionTitle("Collection") }
-        (if (phoneHome) phoneCollectionRoutes else collectionRoutes).forEach { route ->
-            if (phoneHome && route.name == "Scheduled Crawls") item(key = "collection-divider") {
-                HorizontalDivider(Modifier.testTag("home.collectionDivider"))
-            }
-            item(key = "collection:${route.name}") {
-                RouteRow(route, connection != null, tag = if (route.name == "Crawl Jobs") "route.Crawls" else "route.${route.name}") { onRoute(route) }
-            }
+        items(collectionRoutes, key = { it.path }) { route ->
+            RouteRow(route, connection != null) { onRoute(route) }
         }
         if (phoneHome) item {
             RouteRow(ServerRoute("Activity", ACTIVITY_PATH, Icons.Outlined.Downloading), true, "tab.Activity", onActivity)
         }
-        item { SectionTitle("Administration") }
+        item {
+            // The section heading opens the admin index without a duplicate Admin row.
+            Row(
+                Modifier.testTag("route.Admin").heightIn(min = 48.dp)
+                    .clickable(enabled = connection != null) { onRoute(adminRoute) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(adminRoute.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Icon(adminRoute.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
         items(adminRoutes) { route -> RouteRow(route, connection != null) { onRoute(route) } }
-        item { SectionTitle("Help & community") }
-        items(listOf("ArchiveBox documentation" to "https://github.com/ArchiveBox/ArchiveBox/wiki", "Browser extension" to "https://github.com/ArchiveBox/archivebox-browser-extension", "Community forum" to "https://zulip.archivebox.io", "Report a bug" to "https://github.com/ArchiveBox/android-archivebox/issues", "Source code" to "https://github.com/ArchiveBox/android-archivebox")) { (name, url) ->
+        item { SectionTitle("Help") }
+        items(listOf(
+            "ArchiveBox Docs" to "https://github.com/ArchiveBox/ArchiveBox/wiki",
+            "Browser Extension" to "https://github.com/ArchiveBox/archivebox-browser-extension",
+            "GitHub" to "https://github.com/ArchiveBox/android-archivebox",
+            "Bug Reports" to "https://github.com/ArchiveBox/android-archivebox/issues",
+            "Forum" to "https://zulip.archivebox.io",
+        )) { (name, url) ->
             RouteRow(ServerRoute(name, url, Icons.Outlined.OpenInNew), true) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }
         item { Text("Your data. Your devices. Your archive.", modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -427,9 +442,13 @@ internal class NavigationState : ViewModel() {
 @Composable internal fun SectionTitle(title: String) { Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
 @Composable private fun RouteRow(route: ServerRoute, enabled: Boolean, tag: String = "route.${route.name}", onClick: () -> Unit) {
     Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag(tag)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(route.icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-            Text(route.name, Modifier.weight(1f), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
+            Text(
+                route.name, Modifier.weight(1f),
+                fontWeight = if (route == libraryRoute) FontWeight.SemiBold else null,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+            )
             Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
         }
     }
@@ -439,7 +458,7 @@ internal class NavigationState : ViewModel() {
         Icon(Icons.Outlined.Dns, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(20.dp)); Text("Connect your server", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(10.dp)); Text("Your archive lives on your own ArchiveBox server. Add its address and API key to get started.")
-        Spacer(Modifier.height(20.dp)); Button(onClick = onConnect, modifier = Modifier.testTag("connect.open")) { Text("Connection Settings") }
+        Spacer(Modifier.height(20.dp)); Button(onClick = onConnect, modifier = Modifier.testTag("connect.open")) { Text("Settings") }
     }
 }
 @Composable internal fun ErrorCard(message: String, modifier: Modifier = Modifier) {
@@ -461,15 +480,9 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
     // Give the server editor the full screen for a keyboard, nested expressions and its suggestion list.
     OutlinedButton(onClick = onOpen, modifier = modifier.testTag("sidebar.searchField")) {
         Icon(Icons.Outlined.Search, contentDescription = null)
-        Text("Search archive", Modifier.padding(start = 8.dp))
+        Text("Search Archive", Modifier.padding(start = 8.dp))
     }
 }
-
-private val phoneCollectionRoutes = listOf(
-    collectionRoutes.first { it.name == "Crawl Jobs" },
-    collectionRoutes.first { it.name == "Snapshots" },
-    collectionRoutes.first { it.name == "Tags" },
-) + collectionRoutes.filterNot { it.name in setOf("Crawl Jobs", "Snapshots", "Tags") }
 
 @Composable private fun ServerSwitcher(
     connection: ServerConfiguration?, servers: List<ServerConfiguration>, onSwitch: (ServerConfiguration) -> Unit,

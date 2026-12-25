@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The first-run guide intentionally stays self contained. It explains where the archive lives,
- * then hands connection and discovery to Connection Settings through the existing callback.
+ * then hands connection and discovery to Settings through the existing callback.
  */
 @Composable
 internal fun SetupGuide(onLocal: () -> Unit, onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover: () -> Unit = onConnect) {
@@ -235,8 +235,8 @@ private fun MacSetup(onConnect: () -> Unit) {
     )
     GuideStep("1", "Install the server app", "On the Mac that will store your archive, download ArchiveBox Server.app, move it to Applications, and open it.")
     GuideStep("2", "Create your account", "Open the server’s Settings from its menu-bar icon and create an administrator account.")
-    GuideStep("3", "Connect this app", "Return to Connection Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
-    GuideNote("Using an Android phone or another computer?", "In ArchiveBox Server’s Settings, choose Connect my devices. Keep the Mac awake and reachable over Wi-Fi or your VPN. Choose Find a server in Connection Settings, or enter the address shown on the Mac.")
+    GuideStep("3", "Connect this app", "Return to Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
+    GuideNote("Using an Android phone or another computer?", "In ArchiveBox Server’s Settings, choose Connect my devices. Keep the Mac awake and reachable over Wi-Fi or your VPN. Choose Find a server in Settings, or enter the address shown on the Mac.")
     NetworkAdvice(onConnect)
 }
 
@@ -282,7 +282,7 @@ private fun PythonSetup() {
 @Composable
 private fun FinishInstallation() {
     GuideStep("3", "Create your account in the browser", "On that computer, open http://admin.archivebox.localhost:5797/admin/ and follow the web setup to create your first administrator.")
-    GuideStep("4", "Connect this app", "Use the server address that opens from this device. In Connection Settings, choose Get Key, sign in, create an API key, and paste it into the app.")
+    GuideStep("4", "Connect this app", "Use the server address that opens from this device. In Settings, choose Get Key, sign in, create an API key, and paste it into the app.")
     NetworkAdvice()
 }
 
@@ -299,7 +299,7 @@ private fun NetworkAdvice(onConnect: (() -> Unit)? = null) {
                 OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Search, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Find a server in Connection Settings")
+                    Text("Find a server in Settings")
                 }
             }
         }

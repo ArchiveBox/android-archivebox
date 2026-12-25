@@ -204,11 +204,13 @@ class ClientParityTest {
         // A different server page still obeys HTTP caching rather than forcing
         // static assets back over the network on every native route change.
         click("tab.Archive")
-        click("route.Tags", scroll = true); await("browser.ready")
+        node("home").performScrollToNode(hasTestTag("route.Tags"))
+        click("route.Tags"); await("browser.ready")
         // Search has its own minimal assets. Visit another admin page to
         // exercise reuse of the shared admin styles and scripts from Tags.
         click("tab.Archive")
-        click("route.Crawls", scroll = true); await("browser.ready")
+        node("home").performScrollToNode(hasTestTag("route.Crawl Jobs"))
+        click("route.Crawl Jobs"); await("browser.ready")
         // A retained WebView can still display the previous document while
         // Compose applies the route change; inspect the destination's cache.
         compose.waitUntil(30_000) {

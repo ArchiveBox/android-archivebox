@@ -194,6 +194,13 @@ class ArchiveBoxJourneyTest {
         compose.waitUntil(30_000) { compose.onAllNodesWithText("Connected", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("sidebar.serverSwitcher").assertCountEquals(0)
         node("home.actions").assertIsDisplayed()
+        node("route.AI Agent").assertTextEquals("AI Agent").assertIsDisplayed()
+        node("route.Library").assertTextEquals("Library").assertIsDisplayed()
+        node("route.Importers").assertTextEquals("Importers").assertIsDisplayed()
+        val agent = node("route.AI Agent").getUnclippedBoundsInRoot()
+        val library = node("route.Library").getUnclippedBoundsInRoot()
+        val importers = node("route.Importers").getUnclippedBoundsInRoot()
+        assertTrue("AI Agent must precede Library and Importers", agent.bottom <= library.top && library.bottom <= importers.top)
         shot("home")
         val activityPath = expectedActivityPath()
         click("home.progress")
@@ -202,11 +209,17 @@ class ArchiveBoxJourneyTest {
         onWebView().check(webMatches(progressVisible, equalTo("visible")))
         device.pressBack()
         await("home.progress")
-        route("Snapshots")
+        route("Library")
         if (activityPath.endsWith("/activity/")) {
             onWebView().check(webMatches(progressVisible, equalTo("hidden")))
         }
-        assertTrue("The library must render its real page title", device.wait(Until.hasObject(By.textContains("Snapshots")), 10_000))
+        // The Android web header hides breadcrumbs. Check the native title
+        // separately from the destination and the rendered collection.
+        assertTrue("The library must render its real page title", device.wait(Until.hasObject(By.text("Library")), 10_000))
+        compose.onNodeWithText("Library").assertIsDisplayed()
+        onWebView().check(webMatches(currentPath, equalTo("/admin/core/snapshot/grid/")))
+        onWebView().withElement(findElement(Locator.TAG_NAME, "body"))
+            .check(webMatches(getText(), containsString("cowpig.github.io")))
         compose.onAllNodesWithTag("home.progress").assertCountEquals(0)
         shot("library")
         click("tab.Archive")
@@ -359,7 +372,7 @@ class ArchiveBoxJourneyTest {
         route("Admin")
         shot("server-browser")
         val routes = listOf(
-            "Crawls" to "crawls", "Scheduled Crawls" to "scheduled-crawls",
+            "Crawl Jobs" to "crawls", "Scheduled Crawls" to "scheduled-crawls",
             "Archive Results" to "archive-results", "Tags" to "server-tags", "AI Agent" to "ai-agent",
             "Users" to "users", "Personas" to "personas", "API Keys" to "api-keys",
             "Rules Engine" to "webhooks", "Processes" to "processes", "Machines" to "machines",

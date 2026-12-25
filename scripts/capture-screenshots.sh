@@ -114,7 +114,7 @@ labels = {
     'share': ('Share from any app', 'Receive a real Android share intent and review the URL before saving.'),
     'share-saved': ('Saved to your archive', 'Confirm the server accepted your link and its tags.'),
     'activity': ('Follow your collection', 'See server activity and archiving progress.'),
-    'settings': ('Connection Settings', 'Manage your server and reopen the setup guide.'),
+    'settings': ('Settings', 'Manage your server and reopen the setup guide.'),
     'server-browser': ('Your server tools', 'Use authenticated ArchiveBox administration inside the app.'),
 }
 shots = []
