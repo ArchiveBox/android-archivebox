@@ -358,8 +358,8 @@ class ArchiveBoxJourneyTest {
         instrumentation.targetContext.startActivity(requireNotNull(instrumentation.targetContext.packageManager
             .getLaunchIntentForPackage("io.archivebox.app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         await("home")
-        node("home").performScrollToNode(hasTestTag("tab.Activity"))
-        click("tab.Activity")
+        node("home").performScrollToNode(hasTestTag("home.progress"))
+        click("home.progress")
         await("browser.ready")
         onWebView().check(webMatches(currentPath, equalTo(activityPath)))
         onWebView().check(webMatches(progressVisible, equalTo("visible")))

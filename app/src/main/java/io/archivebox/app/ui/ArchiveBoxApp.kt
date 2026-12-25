@@ -212,13 +212,14 @@ internal class NavigationState : ViewModel() {
         })
         return
     }
-    val tabs = listOf("Archive" to Icons.Outlined.Inventory2, "Search" to Icons.Outlined.Search, "Add" to Icons.Outlined.AddCircleOutline, "Activity" to Icons.Outlined.Downloading, "Settings" to Icons.Outlined.Settings)
+    val tabs = listOf("Archive" to Icons.Outlined.Inventory2, "Search" to Icons.Outlined.Search, "Add" to Icons.Outlined.AddCircleOutline, "Settings" to Icons.Outlined.Settings)
     BackHandler(browserPath != null || screen !in listOf("Archive")) {
         navigateTo(if (browserPath != null) screen else "Archive", closeBrowser = true)
     }
     BoxWithConstraints {
         val wide = maxWidth >= 700.dp
-        val phoneHome = !wide && screen == "Archive" && browserPath == null
+        val home = screen == "Archive" && browserPath == null
+        val phoneHome = !wide && home
         val menuState = rememberLazyListState()
         LaunchedEffect(phoneHome, connection?.id) {
             if (phoneHome && menuServerId != connection?.id) {
@@ -227,7 +228,7 @@ internal class NavigationState : ViewModel() {
             }
         }
         val savedServers = registry.servers.filter { it.token.isNotBlank() }
-        val progress = rememberHomeProgress(repository, connection, phoneHome)
+        val progress = rememberHomeProgress(repository, connection, home)
         fun selectTab(destination: String) {
             if (destination != "Search" || connection == null) {
                 navigateTo(destination, closeBrowser = true)
@@ -401,17 +402,29 @@ internal class NavigationState : ViewModel() {
                 }
             }
         }
-        if (connection == null || !phoneHome) item { Surface(onClick = onConnect, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) { ListItem(headlineContent = { Text(if (connection == null) "Connect your server" else "Your ArchiveBox server") }, supportingContent = { Text(connection?.server ?: "Your data. Your devices. Your archive.", maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingContent = { Icon(if (connection == null) Icons.Outlined.Link else Icons.Outlined.Dns, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }) } }
+        item {
+            // Keep the live card on Home at both widths. Tablets have room
+            // beside the server address, so opening Activity needs no extra row.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (connection == null || !phoneHome) {
+                    Surface(onClick = onConnect, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                        ListItem(
+                            headlineContent = { Text(if (connection == null) "Connect your server" else "Your ArchiveBox server") },
+                            supportingContent = { Text(connection?.server ?: "Your data. Your devices. Your archive.", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingContent = { Icon(if (connection == null) Icons.Outlined.Link else Icons.Outlined.Dns, null) },
+                            trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                        )
+                    }
+                }
+                if (connection != null) Box(Modifier.weight(1f)) { HomeProgressStrip(progress, onActivity) }
+            }
+        }
         if (!phoneHome && servers.size > 1) item { ServerSwitcher(connection, servers, onSwitch) }
         if (!phoneHome) item { SearchEntry(onSearch, Modifier.fillMaxWidth()) }
-        if (phoneHome && connection != null) item { HomeProgressStrip(progress, onActivity) }
         item { RouteRow(agentRoute, connection != null) { onRoute(agentRoute) } }
         item { SectionTitle("Collection") }
         items(collectionRoutes, key = { it.path }) { route ->
             RouteRow(route, connection != null) { onRoute(route) }
-        }
-        if (phoneHome) item {
-            RouteRow(ServerRoute("Activity", ACTIVITY_PATH, Icons.Outlined.Downloading), true, "tab.Activity", onActivity)
         }
         item {
             // The section heading opens the admin index without a duplicate Admin row.
@@ -440,8 +453,8 @@ internal class NavigationState : ViewModel() {
     }
 }
 @Composable internal fun SectionTitle(title: String) { Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
-@Composable private fun RouteRow(route: ServerRoute, enabled: Boolean, tag: String = "route.${route.name}", onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+@Composable private fun RouteRow(route: ServerRoute, enabled: Boolean, onClick: () -> Unit) {
+    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("route.${route.name}")) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(route.icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
             Text(
@@ -521,7 +534,7 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SearchEntry(onSearch, Modifier.weight(1f))
+            SearchEntry(onSearch, Modifier.weight(1f).fillMaxHeight())
             Button(onClick = onAdd, modifier = Modifier.fillMaxHeight().testTag("tab.Add")) { Icon(Icons.Outlined.Add, null); Text("Add") }
         }
     }

@@ -77,7 +77,13 @@ class VisualProfilesTest {
             awaitHome()
             compose.onNodeWithTag("navigation.rail").assertIsDisplayed()
             compose.onNodeWithTag("tab.Search").assertIsDisplayed()
+            compose.onAllNodesWithTag("tab.Activity").assertCountEquals(0)
+            compose.onNodeWithTag("home.progress").assertIsDisplayed()
             capture("tablet")
+            compose.onNodeWithTag("home.progress").performClick()
+            compose.waitUntil(30_000) { compose.onAllNodesWithTag("browser.ready").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Activity").assertIsDisplayed()
+            awaitHome()
             for (name in listOf("Domains", "Importers", "Rules Engine")) {
                 val route = "route.$name"
                 compose.onNodeWithTag("home").performScrollToNode(hasTestTag(route))
