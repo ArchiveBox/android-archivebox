@@ -1,0 +1,19 @@
+scripts/prepare-unkernel.mjs
+  s_e2d50333f2035e::t_bdb3cc2c55fc2d 7,11,14,17,20-30,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cde9bb79b7250d604d80d795752d3436519776ec",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
