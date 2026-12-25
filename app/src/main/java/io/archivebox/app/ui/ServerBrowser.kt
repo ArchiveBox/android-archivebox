@@ -304,10 +304,15 @@ internal class ServerBrowserState {
                                 ready = false; error = null; canBack = !state.resetHistory && view.canGoBack()
                             }
                             override fun onPageFinished(view: WebView, url: String) {
+                                // The hidden Search warmup can finish after a native tab has
+                                // called loadUrl. Only the requested document (including its
+                                // redirects) may consume that tab's history reset.
+                                if (url != view.url) return
+                                if (state.resetHistory && url != currentDestination &&
+                                    view.originalUrl != currentDestination && url != fallbackPage) return
                                 if (fallbackPage != null && url == missingPage) return
                                 if (url == fallbackPage) {
-                                    // Do not let Back reopen the entry page that returned 404.
-                                    view.clearHistory()
+                                    state.resetHistory = true
                                     fallbackPage = null
                                     missingPage = null
                                 }
@@ -317,8 +322,11 @@ internal class ServerBrowserState {
                                 if (url != "about:blank" && state.resetHistory) {
                                     view.clearHistory()
                                     state.resetHistory = false
+                                    canBack = false
+                                } else {
+                                    canBack = view.canGoBack()
                                 }
-                                ready = currentSession != null && url != "about:blank" && error == null; canBack = view.canGoBack()
+                                ready = currentSession != null && url != "about:blank" && error == null
                                 openTransferMenu(view, url)
                                 if (ready) rememberSearchPage(view, url)
                             }

@@ -348,6 +348,8 @@ class ArchiveBoxJourneyTest {
         node("home").performScrollToNode(hasTestTag("tab.Activity"))
         click("tab.Activity")
         await("browser.ready")
+        onWebView().check(webMatches(currentPath, equalTo(activityPath)))
+        onWebView().check(webMatches(progressVisible, equalTo("visible")))
         shot("activity")
         device.pressBack()
         await("home")
