@@ -74,6 +74,13 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
                 if (!menu.matches(':popover-open')) button.click();
                 return menu.matches(':popover-open');
             }
+            // In narrow tablet windows both transfer triggers can be hidden
+            // inside the collapsed folder pane. Reveal it using the Library's
+            // own control before looking for the visible menu button again.
+            const pane = document.querySelector('.snapshot-library:not(.sidebar-hidden) #folder-sidebar.is-collapsed');
+            if (pane?.querySelector('#$menuID-sidebar')) {
+                pane.querySelector('button.folder-mobile-toggle[aria-expanded="false"]')?.click();
+            }
             return false;
         })();
     """.trimIndent()
@@ -94,6 +101,17 @@ internal class ServerBrowserState {
     var transferMenu: SnapshotTransferMenu? = null
     var resetHistory = false
 
+    fun reload() {
+        // Only an explicit refresh should bypass the server's HTTP cache.
+        browser.value?.apply { clearCache(true); reload() }
+    }
+
+    fun openInBrowser() {
+        val view = browser.value ?: return
+        val url = view.url?.takeUnless { it == "about:blank" } ?: view.tag as? String ?: return
+        view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
     fun close() {
         // Do not initialize the WebView provider just to dispose an unused state.
         if (browser.value == null && session.value == null) return
@@ -112,6 +130,7 @@ internal class ServerBrowserState {
     path: String,
     state: ServerBrowserState,
     visible: Boolean = true,
+    showActions: Boolean = true,
     prepare: Boolean = false,
     activity: Boolean = false,
     transferMenu: SnapshotTransferMenu? = null,
@@ -224,7 +243,7 @@ internal class ServerBrowserState {
             val currentSession by rememberUpdatedState(session)
             val currentBase by rememberUpdatedState(base)
             val currentDestination by rememberUpdatedState(destination)
-            Box(Modifier.weight(1f).fillMaxWidth()) { key(connection.id, connection.server, connection.token, transferMenu) { AndroidView(
+            Box(Modifier.weight(1f).fillMaxWidth()) { key(connection.id, connection.server, connection.token) { AndroidView(
                 modifier = Modifier.fillMaxSize().then(if (visible) Modifier.testTag(if (ready && error == null && browser?.tag == destination) "browser.ready" else "browser.loading") else Modifier),
                 factory = { ctx ->
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -264,14 +283,14 @@ internal class ServerBrowserState {
                             private var transferStartedOn = -1
                             private fun openTransferMenu(view: WebView, url: String) {
                                 val authenticated = currentSession ?: return
-                                val menu = transferMenu ?: return
+                                val menu = state.transferMenu ?: return
                                 if (!ready || transferOpened || transferStartedOn == pageGeneration || currentPath != SNAPSHOT_GRID_PATH ||
                                     url != currentDestination || url != view.url || !sameOrigin(url, authenticated.admin_url)) return
                                 val generation = pageGeneration
                                 transferStartedOn = generation
                                 val deadline = SystemClock.uptimeMillis() + 4_000
                                 val script = menu.openScript(currentDestination)
-                                fun currentPage() = browser === view && currentVisible && view.isAttachedToWindow && pageGeneration == generation
+                                fun currentPage() = browser === view && currentVisible && view.isAttachedToWindow && pageGeneration == generation && state.transferMenu == menu
                                 fun attempt() {
                                     if (!currentPage() || !ready || view.url != url || SystemClock.uptimeMillis() >= deadline) return
                                     view.evaluateJavascript(script) { result ->
@@ -301,6 +320,7 @@ internal class ServerBrowserState {
                             }
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 pageGeneration++
+                                if (state.resetHistory) transferOpened = false
                                 ready = false; error = null; canBack = !state.resetHistory && view.canGoBack()
                             }
                             override fun onPageFinished(view: WebView, url: String) {
@@ -372,18 +392,11 @@ internal class ServerBrowserState {
                             }
                             // The default SSL handler cancels certificate errors; never bypass certificate validation.
                         }
-                        if (tag != destination || !ready || transferMenu != null) {
-                            ready = false; canBack = false; state.resetHistory = true
-                            progress = 0
-                            tag = destination
-                            loadUrl(destination)
-                        }
                     }
                 },
                 onReset = null,
                 onRelease = { view ->
-                    // Actual disposal or a new transfer action replaces callbacks;
-                    // ordinary native tab switches keep this AndroidView attached.
+                    // Ordinary native tab switches keep this AndroidView attached.
                     view.stopLoading()
                     view.webViewClient = WebViewClient()
                     view.webChromeClient = null
@@ -393,7 +406,15 @@ internal class ServerBrowserState {
                     // Invisible keeps the surface attached while preventing hidden
                     // browser content from receiving touches or accessibility focus.
                     view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                    if (view.tag != destination) {
+                    // Both menus use the Library URL. Changing the AndroidView
+                    // key would try to attach its retained WebView to a second
+                    // parent. Invalidate the loaded URL even when leaving a
+                    // menu for Home, so Library won't inherit its open popover.
+                    if (state.transferMenu != transferMenu) {
+                        state.transferMenu = transferMenu
+                        view.tag = null
+                    }
+                    if (active && view.tag != destination) {
                         ready = false; canBack = false; state.resetHistory = true
                         progress = 0
                         view.tag = destination
@@ -411,11 +432,9 @@ internal class ServerBrowserState {
             }
             // Give the editor the keyboard's remaining viewport. These actions
             // return when the IME closes, without replacing or reloading WebView.
-            if (!activity && session != null && !WindowInsets.isImeVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                // Explicit Reload is a force refresh. Ordinary navigation above
-                // retains the HTTP cache and follows the server's cache headers.
-                TextButton(enabled = visible, onClick = { browser?.apply { clearCache(true); reload() } }) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
-                TextButton(enabled = visible, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browser?.url ?: destination))) }) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text("Open in browser") }
+            if (showActions && !activity && session != null && !WindowInsets.isImeVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(enabled = visible, onClick = state::reload) { Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") }
+                TextButton(enabled = visible, onClick = state::openInBrowser) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text("Open in browser") }
             }
         }
     }

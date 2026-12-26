@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import io.archivebox.app.R
@@ -220,6 +221,10 @@ internal class NavigationState : ViewModel() {
         val wide = maxWidth >= 700.dp
         val home = screen == "Archive" && browserPath == null
         val phoneHome = !wide && home
+        val tabletHome = wide && home
+        val showBrowser = connection != null && (browserPath != null || screen == "Search" || screen == "Activity")
+        val tabletBrowser = wide && showBrowser
+        val compactActions = maxWidth / LocalDensity.current.fontScale < 880.dp
         val menuState = rememberLazyListState()
         LaunchedEffect(phoneHome, connection?.id) {
             if (phoneHome && menuServerId != connection?.id) {
@@ -255,6 +260,12 @@ internal class NavigationState : ViewModel() {
             }
         }
         val openSearch = { selectTab("Search") }
+        fun openTransfer(menu: SnapshotTransferMenu) {
+            noteUserNavigation()
+            transferMenu = menu
+            browserTitle = libraryRoute.name
+            browserPath = libraryRoute.path
+        }
         val switchServer: (ServerConfiguration) -> Unit = { selected ->
             noteUserNavigation()
             scope.launch {
@@ -263,8 +274,23 @@ internal class NavigationState : ViewModel() {
             }
         }
         Row(Modifier.fillMaxSize()) {
-            if (wide) NavigationRail(Modifier.fillMaxHeight().testTag("navigation.rail"), header = { BrandMark(Modifier.padding(vertical = 24.dp)) }) {
-                tabs.forEach { (name, icon) -> NavigationRailItem(selected = screen == name, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, label = { Text(name) }, modifier = Modifier.testTag("tab.$name")) }
+            if (wide) NavigationRail(Modifier.fillMaxHeight().testTag("navigation.rail"), header = {
+                if (tabletBrowser) {
+                    IconButton(onClick = { navigateTo("Archive", closeBrowser = true) }, modifier = Modifier.testTag("navigation.back")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive")
+                    }
+                } else BrandMark(Modifier.padding(vertical = 8.dp))
+            }) {
+                // Keep Back in reach even in a short landscape window.
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    tabs.forEach { (name, icon) -> NavigationRailItem(selected = screen == name, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, label = { Text(name) }, modifier = Modifier.testTag("tab.$name")) }
+                    if (tabletBrowser && screen != "Activity" && browserState.session.value != null) {
+                        HorizontalDivider(Modifier.width(40.dp).padding(vertical = 8.dp))
+                        IconButton(onClick = browserState::reload) { Icon(Icons.Outlined.Refresh, "Reload") }
+                        IconButton(onClick = browserState::openInBrowser) { Icon(Icons.Outlined.OpenInNew, "Open in browser") }
+                    }
+                }
             }
             Scaffold(
                 // The IME can be only its hardware-keyboard navigation strip.
@@ -272,13 +298,46 @@ internal class NavigationState : ViewModel() {
                 // above it instead of letting it cover their labels.
                 modifier = Modifier.weight(1f).imePadding(),
                 topBar = {
-                    // Keep native navigation compact so server content retains
-                    // useful room even when the software keyboard is visible.
-                    TopAppBar(expandedHeight = 40.dp, title = { Text(browserPath?.let { browserTitle } ?: if (screen == "Archive") "ArchiveBox" else if (screen == "Search") "Search Archive" else if (screen == "Add") "Add URLs" else screen, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+                    // On tablets the page already has its own header. Let Scaffold
+                    // reserve just the system insets while the rail handles navigation.
+                    if (!tabletBrowser) TopAppBar(expandedHeight = if (tabletHome) 56.dp else 40.dp,
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text(browserPath?.let { browserTitle } ?: when (screen) {
+                                    "Archive" -> "ArchiveBox"
+                                    "Search" -> "Search Archive"
+                                    "Add" -> "Add URLs"
+                                    else -> screen
+                                }, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                if (tabletHome) SearchEntry(openSearch, Modifier.weight(1f).padding(end = 12.dp))
+                            }
+                        },
                         navigationIcon = { if (browserPath != null) IconButton(onClick = { navigateTo(screen, closeBrowser = true) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (!wide && screen == "Activity") IconButton(onClick = { navigateTo("Archive") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to archive") } else if (phoneHome) IconButton(onClick = { scope.launch { menuState.scrollToItem(0) } }, modifier = Modifier.testTag("tab.Archive")) {
                             BrandMark()
                         } else if (!wide) BrandMark(Modifier.padding(start = 16.dp, end = 8.dp)) },
                         actions = {
+                            if (tabletHome) {
+                                Button(onClick = { navigateTo("Add") }, modifier = Modifier.testTag("home.add")) {
+                                    Icon(Icons.Outlined.Add, null)
+                                    Text("Add URLs")
+                                }
+                                // Keep search usable in split screen and at large font sizes.
+                                for (menu in SnapshotTransferMenu.entries) {
+                                    val importing = menu == SnapshotTransferMenu.Import
+                                    val label = if (importing) "Import" else "Export"
+                                    val tag = if (importing) "home.import" else "home.export"
+                                    if (compactActions) {
+                                        IconButton(onClick = { openTransfer(menu) }, enabled = connection != null, modifier = Modifier.testTag(tag)) {
+                                            Icon(if (importing) Icons.Outlined.FileUpload else Icons.Outlined.FileDownload, label)
+                                        }
+                                    } else {
+                                        TextButton(onClick = { openTransfer(menu) }, enabled = connection != null, modifier = Modifier.testTag(tag)) {
+                                            Text(label)
+                                            Icon(Icons.Outlined.ArrowDropDown, null)
+                                        }
+                                    }
+                                }
+                            }
                             if (phoneHome) {
                                 if (savedServers.size > 1) ServerSwitcher(connection, savedServers, switchServer, compact = true)
                                 IconButton(onClick = { navigateTo("Settings") }, modifier = Modifier.testTag("tab.Settings")) {
@@ -310,11 +369,9 @@ internal class NavigationState : ViewModel() {
                             browserState.path = searchEditorPath("")
                         }
                     }
-                    val showBrowser = c != null && (browserPath != null || screen == "Search" || screen == "Activity")
                     if (showBrowser) {
                         browserState.path = browserPath ?: if (screen == "Activity") ACTIVITY_PATH else searchPath
                         browserState.activity = browserPath == null && screen == "Activity"
-                        browserState.transferMenu = if (browserPath != null) transferMenu else null
                     }
                     // Keep the AndroidView at one composition location. Detaching a
                     // retained WebView still tears down Chromium's rendering surface
@@ -322,9 +379,9 @@ internal class NavigationState : ViewModel() {
                     browserState.path?.takeIf { c != null }?.let { path ->
                         // Home already checks connectivity. Do not start another
                         // login while offline or before that connection is ready.
-                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser,
+                        ServerBrowser(repository, c!!, path, browserState, visible = showBrowser, showActions = !wide,
                             prepare = phoneHome && progress.data != null && !progress.offline && !progress.unavailable,
-                            activity = browserState.activity, transferMenu = browserState.transferMenu,
+                            activity = browserState.activity, transferMenu = if (browserPath != null) transferMenu else null,
                             focusSearch = if (showBrowser) focusViewSearch else null,
                             onSearchPage = if (!showBrowser || screen == "Activity" && browserPath == null) null else { page, query ->
                                 if (browserPath != null) browserPath = page
@@ -346,14 +403,7 @@ internal class NavigationState : ViewModel() {
                         screen == "Activity" -> ConnectPrompt { navigateTo("Settings") }
                         else -> HomeScreen(c, savedServers,
                             phoneHome = phoneHome, progress = progress, listState = menuState, onSwitch = switchServer,
-                            onAdd = { navigateTo("Add") }, onSearch = openSearch,
                             onActivity = { navigateTo("Activity") }, onConnect = { navigateTo("Settings") },
-                            onTransfer = { menu ->
-                                noteUserNavigation()
-                                transferMenu = menu
-                                browserTitle = libraryRoute.name
-                                browserPath = libraryRoute.path
-                            },
                             onRoute = { noteUserNavigation(); transferMenu = null; browserTitle = it.name; browserPath = it.path })
                     }
                 }
@@ -380,47 +430,38 @@ internal class NavigationState : ViewModel() {
 @Composable private fun HomeScreen(
     connection: ServerConfiguration?, servers: List<ServerConfiguration>, phoneHome: Boolean, progress: HomeProgressState,
     listState: androidx.compose.foundation.lazy.LazyListState,
-    onSwitch: (ServerConfiguration) -> Unit, onAdd: () -> Unit, onSearch: () -> Unit,
-    onActivity: () -> Unit, onConnect: () -> Unit, onTransfer: (SnapshotTransferMenu) -> Unit, onRoute: (ServerRoute) -> Unit,
+    onSwitch: (ServerConfiguration) -> Unit,
+    onActivity: () -> Unit, onConnect: () -> Unit, onRoute: (ServerRoute) -> Unit,
 ) {
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize().testTag("home"), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!phoneHome) item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAdd, modifier = Modifier.testTag("home.add")) {
-                    Icon(Icons.Outlined.Add, null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add URLs")
-                }
-                OutlinedButton(onClick = { onTransfer(SnapshotTransferMenu.Import) }, enabled = connection != null, modifier = Modifier.testTag("home.import")) {
-                    Text("Import")
-                    Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-                }
-                OutlinedButton(onClick = { onTransfer(SnapshotTransferMenu.Export) }, enabled = connection != null, modifier = Modifier.testTag("home.export")) {
-                    Text("Export")
-                    Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-                }
-            }
-        }
+    val padding = if (phoneHome) PaddingValues(20.dp) else PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+    LazyColumn(Modifier.fillMaxSize().testTag("home"), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            // Keep the live card on Home at both widths. Tablets have room
-            // beside the server address, so opening Activity needs no extra row.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (connection == null || !phoneHome) {
-                    Surface(onClick = onConnect, modifier = Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        ListItem(
-                            headlineContent = { Text(if (connection == null) "Connect your server" else "Your ArchiveBox server") },
-                            supportingContent = { Text(connection?.server ?: "Your data. Your devices. Your archive.", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingContent = { Icon(if (connection == null) Icons.Outlined.Link else Icons.Outlined.Dns, null) },
-                            trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
-                        )
-                    }
+            if (connection == null) {
+                Surface(onClick = onConnect, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    ListItem(
+                        headlineContent = { Text("Connect your server") },
+                        supportingContent = { Text("Your data. Your devices. Your archive.") },
+                        leadingContent = { Icon(Icons.Outlined.Link, null) },
+                        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                    )
                 }
-                if (connection != null) Box(Modifier.weight(1f)) { HomeProgressStrip(progress, onActivity) }
+            } else if (phoneHome) {
+                HomeProgressStrip(progress, onActivity)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if (servers.size > 1) ServerSwitcher(connection, servers, onSwitch)
+                        else TextButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Outlined.Dns, null)
+                            Text(Uri.parse(connection.server).authority ?: connection.server, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Outlined.ChevronRight, null)
+                        }
+                    }
+                    Box(Modifier.weight(2f)) { HomeProgressStrip(progress, onActivity, inline = true) }
+                }
             }
         }
-        if (!phoneHome && servers.size > 1) item { ServerSwitcher(connection, servers, onSwitch) }
-        if (!phoneHome) item { SearchEntry(onSearch, Modifier.fillMaxWidth()) }
         item { RouteRow(agentRoute, connection != null) { onRoute(agentRoute) } }
         item { SectionTitle("Collection") }
         items(collectionRoutes, key = { it.path }) { route ->
@@ -493,7 +534,7 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
     // Give the server editor the full screen for a keyboard, nested expressions and its suggestion list.
     OutlinedButton(onClick = onOpen, modifier = modifier.testTag("sidebar.searchField")) {
         Icon(Icons.Outlined.Search, contentDescription = null)
-        Text("Search Archive", Modifier.padding(start = 8.dp))
+        Text("Search Archive", Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

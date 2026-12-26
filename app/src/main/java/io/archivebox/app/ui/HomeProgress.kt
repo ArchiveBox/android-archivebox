@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -95,7 +96,7 @@ internal fun lastRefreshedLabel(elapsedMs: Long?): String {
     return "Last refreshed $elapsed ago…"
 }
 
-@Composable internal fun HomeProgressStrip(state: HomeProgressState, onClick: () -> Unit) {
+@Composable internal fun HomeProgressStrip(state: HomeProgressState, onClick: () -> Unit, inline: Boolean = false) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var now by remember(state.refreshedAt, state.offline) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -114,7 +115,15 @@ internal fun lastRefreshedLabel(elapsedMs: Long?): String {
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Tablets can fit the summary on one line. Wrap long crawl titles
+        // and accessibility text instead of reserving several rows when idle.
+        FlowRow(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+            maxItemsInEachRow = if (inline) Int.MAX_VALUE else 1,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             state.data?.let { data ->
                 val count = data.activeCrawls
                 Text(if (count == 1) "1 active crawl" else "$count active crawls", style = MaterialTheme.typography.titleSmall)
@@ -127,7 +136,7 @@ internal fun lastRefreshedLabel(elapsedMs: Long?): String {
                 )
                 if (collection.isNotEmpty()) Text(collection.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(if (inline) Modifier else Modifier.fillMaxWidth(), horizontalArrangement = if (inline) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween) {
                 Text(
                     when {
                         state.offline -> "Offline"

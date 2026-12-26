@@ -6,12 +6,16 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
+import androidx.test.espresso.web.model.Atoms
+import androidx.test.espresso.web.sugar.Web.onWebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.waitForStable
+import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,20 +83,46 @@ class VisualProfilesTest {
             compose.onNodeWithTag("tab.Search").assertIsDisplayed()
             compose.onAllNodesWithTag("tab.Activity").assertCountEquals(0)
             compose.onNodeWithTag("home.progress").assertIsDisplayed()
+            // Search and the toolbar actions must share a row above the live card.
+            val search = compose.onNodeWithTag("sidebar.searchField").assertIsDisplayed().getUnclippedBoundsInRoot()
+            for (tag in listOf("home.add", "home.import", "home.export")) {
+                val action = compose.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue("$tag must be beside search", action.left >= search.right && action.top < search.bottom && action.bottom > search.top)
+            }
             capture("tablet")
             compose.onNodeWithTag("home.progress").performClick()
             compose.waitUntil(30_000) { compose.onAllNodesWithTag("browser.ready").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Activity").assertIsDisplayed()
-            awaitHome()
-            for (name in listOf("Domains", "Importers", "Rules Engine")) {
-                val route = "route.$name"
-                compose.onNodeWithTag("home").performScrollToNode(hasTestTag(route))
+            onWebView().check(webMatches(progressVisible, equalTo("visible")))
+            fun backFromTabletPage() {
+                val back = compose.onNodeWithTag("navigation.back").assertIsDisplayed()
+                val button = back.getUnclippedBoundsInRoot()
+                val page = compose.onNodeWithTag("browser.ready").assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue("Back belongs beside the top of the page", button.right <= page.left && page.top <= button.top)
+                back.performClick()
+                compose.onNodeWithTag("home").assertIsDisplayed()
+            }
+            backFromTabletPage()
+            // Import and Export share the Library WebView. Switching between
+            // them must keep the renderer attached and allow a return Home.
+            for (route in listOf("home.import", "home.export", "route.Library", "route.Domains", "route.Importers", "route.Rules Engine")) {
+                if (route.startsWith("route.")) compose.onNodeWithTag("home").performScrollToNode(hasTestTag(route))
                 compose.onNodeWithTag(route).assertIsEnabled().performClick()
                 compose.waitUntil(30_000) {
                     compose.onAllNodesWithTag("browser.ready").fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onAllNodesWithTag("error").assertCountEquals(0)
-                awaitHome()
+                if (route == "route.Library") {
+                    // Returning through the normal Library entry must dismiss Export.
+                    val menuOpen = Atoms.script(
+                        """function() { return String(!!document.querySelector('[role="menu"]:popover-open')); }""",
+                        Atoms.castOrDie(String::class.java),
+                    )
+                    onWebView().check(webMatches(menuOpen, equalTo("false")))
+                }
+                val open = compose.onNodeWithContentDescription("Open in browser").assertIsDisplayed().getUnclippedBoundsInRoot()
+                val page = compose.onNodeWithTag("browser.ready").getUnclippedBoundsInRoot()
+                assertTrue("Browser actions belong beside the page", open.right <= page.left && open.bottom <= page.bottom)
+                backFromTabletPage()
             }
         } finally {
             shell("wm density ${density ?: "reset"}")

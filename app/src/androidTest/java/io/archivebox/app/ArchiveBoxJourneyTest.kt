@@ -35,6 +35,14 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 
+internal val progressVisible = Atoms.script(
+    """function() {
+        var monitor = document.getElementById('progress-monitor');
+        return monitor && monitor.getBoundingClientRect().height > 0 ? 'visible' : 'hidden';
+    }""",
+    Atoms.castOrDie(String::class.java),
+)
+
 /** End-to-end acceptance against a real, disposable ArchiveBox collection. */
 @RunWith(AndroidJUnit4::class)
 class ArchiveBoxJourneyTest {
@@ -42,13 +50,6 @@ class ArchiveBoxJourneyTest {
         const val PROVIDER_SETUP_TEXT = "Open LLM Provider API Keys to set up a provider or choose a model in the chat box."
         val currentPath = Atoms.script(
             "function() { return window.location.pathname; }",
-            Atoms.castOrDie(String::class.java),
-        )
-        val progressVisible = Atoms.script(
-            """function() {
-                var monitor = document.getElementById('progress-monitor');
-                return monitor && monitor.getBoundingClientRect().height > 0 ? 'visible' : 'hidden';
-            }""",
             Atoms.castOrDie(String::class.java),
         )
         val providerPromptVisible = Atoms.script(
