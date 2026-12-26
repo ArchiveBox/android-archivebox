@@ -1,0 +1,27 @@
+app/src/androidTest/java/io/archivebox/app/ArchiveBoxJourneyTest.kt
+  s_e2d50333f2035e::t_1be54f91e1b996 38-45
+app/src/androidTest/java/io/archivebox/app/VisualProfilesTest.kt
+  s_e2d50333f2035e::t_2743c0577e86af 9-11,18,86-91,95-108,114-125
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_e2d50333f2035e::t_06aff027469282 26,224-227,263-268,277-293,301-314,319-340,382,384,433-434,437-438,440-459,461,537
+app/src/main/java/io/archivebox/app/ui/HomeProgress.kt
+  s_e2d50333f2035e::t_b59f6a9b1b010f 11,99,118-126,139
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  s_e2d50333f2035e::t_6e02417e0f0595 77-83,104-114,133,246,286,293,323,399,409-417,435-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80bc7d4ddd02d4e566228eada9df7ace9612b706",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
