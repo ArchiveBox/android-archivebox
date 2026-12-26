@@ -1,0 +1,9 @@
+<resources>
+    <!-- WebView gets prefers-color-scheme from the Activity theme, independently of Compose. -->
+    <style name="Theme.ArchiveBox" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>
