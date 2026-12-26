@@ -134,7 +134,7 @@ private fun SetupChoices(onBack: () -> Unit, onConnect: () -> Unit, onLocal: () 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((icon, text) in listOf(
                 Icons.Outlined.Power to "On and plugged in most of the time",
-                Icons.Outlined.Memory to ">2 GB RAM (ideally >4 GB) · >50 GB free storage",
+                Icons.Outlined.Memory to ">4 GB RAM (ideally >8 GB) · >50 GB free storage",
             )) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, Modifier.size(16.dp))
