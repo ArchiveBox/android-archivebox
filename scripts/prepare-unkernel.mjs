@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 
-const revision = '61c93506c7ca7f8fa688ca11c022e426ef8f00af';
+const revision = '6cc33d7cd2f4f4ce915c643f6c8b48a77d03468e';
 const directory = 'app/build/unkernel';
 await mkdir(directory, { recursive: true });
 process.chdir(directory);
@@ -14,7 +14,7 @@ const resources = {
   'server.py': '757db6dd15324d8459d35b0a246734a5dfaacf17be039fe6b168430d48f6dbba',
   'package.json': '07ecb24ab7cb0956a9a176ffe2adc5520f5940f1604c1454bc9b5bde07f7354b',
   'package-lock.json': '8655790a1b96d24ee4439ec4aaec540835e2c774a25294c98604c9989e5b035e',
-  'core-image.json': 'c96a4596cd02d94d3ebf2952729dde732a196239614e792961930c65f1faf1f7',
+  'core-image.json': 'bc6f12f81ed3615ef307e1a8d40488036e3bdb845c47aa63394b030b0bd443e2',
   'snapshot.mjs': '00ea08a37a61a579608a5557209d1f8dd0e0ad4440cd9dc82527b7e91af654bf',
   'prepare.mjs': '78ac95e29f9d470d4a4b6708e7270e0346d2dabe553f93a5bb6efa9a821bea55',
 };
