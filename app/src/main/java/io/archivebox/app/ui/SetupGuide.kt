@@ -171,8 +171,13 @@ internal fun LocalServerSetup(host: LocalServer, repository: ArchiveRepository, 
         SetupHeader(onBack)
         Text("Run Server Locally", style = MaterialTheme.typography.headlineMedium)
         if (host.status != null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(host.status.orEmpty())
+            val percent = host.downloadPercent
+            if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(host.status.orEmpty(), Modifier.weight(1f))
+                if (percent != null) Text("$percent%")
+            }
         } else {
             if (!host.installed) Text("Download ArchiveBox (${host.imageSize}) to save pages on this device.")
             if (needsPassword) {

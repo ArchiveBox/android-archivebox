@@ -195,9 +195,12 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
 
     suspend fun submit(connection: ServerConfiguration, urls: List<String>): SubmissionReceipt {
         require(urls.isNotEmpty() && urls.all { extractUrls(it) == listOf(it) }) { "Add at least one HTTP or HTTPS URL." }
-        require(personas(connection).any { it.name == (connection.persona ?: "Default") }) { "The selected persona is unavailable. Choose one in Add URLs." }
+        // The first add creates Default. Keep checking explicit choices so a deleted
+        // login profile isn't silently recreated without its browser data.
+        val persona = connection.persona ?: "Default"
+        require(persona == "Default" || personas(connection).any { it.name == persona }) { "The selected persona is unavailable. Choose one in Add URLs." }
         val result = request(connection.server, "api/v1/cli/add", connection.token,
-            JSONObject().put("urls", JSONArray(urls)).put("persona", connection.persona ?: "Default").put("depth", 0))
+            JSONObject().put("urls", JSONArray(urls)).put("persona", persona).put("depth", 0))
         require(result.optBoolean("success") && (result.optJSONArray("errors")?.length() ?: 0) == 0) { "Server did not confirm submission. Check your archive before trying again." }
         val receipt = result.getJSONObject("result")
         val id = receipt.getString("crawl_id")

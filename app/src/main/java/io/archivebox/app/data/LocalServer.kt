@@ -13,6 +13,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -26,7 +28,6 @@ import java.io.RandomAccessFile
 import java.net.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -49,6 +50,9 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     private var page: WebView? = null
     private var bridge: GuestBridge? = null
     private var task: Job? = null
+    private val downloadLock = Mutex()
+    var downloadPercent by mutableStateOf<Int?>(null)
+        private set
     var status by mutableStateOf<String?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -60,7 +64,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     // same representation when deciding whether to boot a saved server.
     val address get() = "http://127.0.0.1:" + prefs.getInt("localServerPort", 0) + "/"
 
-    private fun download() {
+    private suspend fun download() {
         directory.mkdirs()
         if (image.isFile) return
         // Live rotates its public disk on each deployment. Stream the exact
@@ -74,20 +78,40 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
         }
         val url = "https://ghcr.io/v2/$repository/blobs/${pin.getString("layerDigest")}"
         val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
-        val partial = File(directory, "download.partial")
         val hash = MessageDigest.getInstance("SHA-256")
-        client.newCall(request).execute().use { response ->
-            check(response.code == 200) { "Download failed (HTTP ${response.code})" }
-            TarArchiveInputStream(GZIPInputStream(response.body.byteStream(), 262144)).use { tar ->
-                val entry = generateSequence { tar.nextEntry }.first { it.name == "guest/archivebox.erofs" }
-                check(entry.isFile && entry.size == pin.getLong("imageSize"))
-                partial.outputStream().use { DigestInputStream(tar, hash).copyTo(it, 262144) }
+        val partial = File(directory, "download.partial")
+        try {
+            currentCoroutineContext().ensureActive()
+            client.newCall(request).execute().use { response ->
+                check(response.code == 200) { "Download failed (HTTP ${response.code})" }
+                TarArchiveInputStream(GZIPInputStream(response.body.byteStream(), 262144)).use { tar ->
+                    val entry = generateSequence { tar.nextEntry }.first { it.name == "guest/archivebox.erofs" }
+                    check(entry.isFile && entry.size == pin.getLong("imageSize"))
+                    partial.outputStream().use { output ->
+                        // copyTo keeps writing after Back. Check cancellation between reads
+                        // and measure the extracted disk, since the HTTP layer is compressed.
+                        val buffer = ByteArray(262144)
+                        var written = 0L
+                        while (true) {
+                            val count = tar.read(buffer)
+                            currentCoroutineContext().ensureActive()
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            hash.update(buffer, 0, count)
+                            written += count
+                            downloadPercent = (written * 100 / entry.size).toInt()
+                        }
+                    }
+                }
             }
+            check(hash.digest().joinToString("") { "%02x".format(it) } == pin.getString("digest")) {
+                "Could not verify the ArchiveBox download."
+            }
+            check(partial.renameTo(image))
+        } finally {
+            downloadPercent = null
+            partial.delete()
         }
-        check(hash.digest().joinToString("") { "%02x".format(it) } == pin.getString("digest")) {
-            "Could not verify the ArchiveBox download."
-        }
-        check(partial.renameTo(image))
     }
 
     fun start(repository: ArchiveRepository, password: String) {
@@ -100,7 +124,9 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                 if (!running) {
                     val fresh = !installed
                     if (!image.exists()) status = "Downloading ArchiveBox…"
-                    withContext(Dispatchers.IO) { download() }
+                    // An immediate restart must wait for the previous stream to close
+                    // before opening the same partial file.
+                    withContext(Dispatchers.IO) { downloadLock.withLock { download() } }
                     status = "Starting Linux…"
                     val host = withContext(Dispatchers.IO) {
                         GuestBridge(image, disk, prefs.getInt("localServerPort", 0), app.assets)
