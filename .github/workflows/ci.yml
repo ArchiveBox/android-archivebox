@@ -131,7 +131,7 @@ jobs:
           ref: ${{ env.BACKEND_REVISION }}
           path: backend
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.13'
       - name: Install the real ArchiveBox server
@@ -235,7 +235,7 @@ jobs:
         with:
           name: android-screenshots
           path: artifacts/screenshots
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Build website from this revision's verified captures
         env:
           GH_TOKEN: ${{ github.token }}
