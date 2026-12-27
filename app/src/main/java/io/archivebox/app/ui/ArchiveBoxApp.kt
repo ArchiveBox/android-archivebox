@@ -87,6 +87,7 @@ internal class NavigationState : ViewModel() {
     var screen by rememberSaveable { mutableStateOf("Archive") }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     val local: LocalServer = viewModel()
+    RequestSharingAccess(local)
     var localSetup by rememberSaveable { mutableStateOf(false) }
     var skipLocal by remember(connection?.id) { mutableStateOf(false) }
     val savedLocal = connection?.server == local.address && local.installed

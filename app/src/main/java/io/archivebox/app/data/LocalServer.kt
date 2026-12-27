@@ -3,6 +3,15 @@ package io.archivebox.app.data
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.res.AssetManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import javax.jmdns.JmDNS
+import javax.jmdns.ServiceInfo
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -36,6 +45,18 @@ import java.util.zip.GZIPInputStream
 private const val diskSize = 8L shl 30
 private val loopback = InetAddress.getByName("127.0.0.1")
 
+internal data class LocalNetwork(val network: Network, val ip: InetAddress, val tailnet: Boolean, val lan: Boolean) {
+    val address get() = "http://${if (ip is Inet6Address) "[${ip.hostAddress}]" else ip.hostAddress}:5797/".toHttpUrl().toString()
+    val host get() = address.toHttpUrl().host
+}
+
+private fun InetAddress.inTailnetRange() =
+    if (this is Inet4Address) (ByteBuffer.wrap(address).int ushr 22) == 401 // 100.64.0.0/10
+    else hostAddress?.startsWith("fd7a:115c:a1e0:") == true
+
+private fun InetAddress.privateAddress() = if (this is Inet4Address) isSiteLocalAddress
+    else isSiteLocalAddress || (address[0].toInt() and 0xfe) == 0xfc
+
 // Keep one WebView across navigation and configuration changes. Only the
 // packaged launcher can reach its bridge, never server or archived pages.
 class LocalServer(private val app: Application) : AndroidViewModel(app) {
@@ -62,7 +83,140 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     val installed get() = disk.isFile
     // The registry normalizes base URLs with a trailing slash. Keep the
     // same representation when deciding whether to boot a saved server.
-    val address get() = "http://127.0.0.1:" + prefs.getInt("localServerPort", 0) + "/"
+    val address get() = "http://127.0.0.1:" + prefs.getInt("localServerPort", 5797) + "/"
+
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    internal var networks by mutableStateOf<List<LocalNetwork>>(emptyList())
+        private set
+    internal val shared = mutableStateMapOf<LocalNetwork, String>()
+    internal var shareError by mutableStateOf<String?>(null)
+        private set
+    private val listeners = mutableMapOf<LocalNetwork, Job>()
+    internal var any by mutableStateOf(prefs.getBoolean("shareAny", false))
+        private set
+    internal var tailnet by mutableStateOf(prefs.getBoolean("shareTailnet", true))
+        private set
+    internal var lan by mutableStateOf(prefs.getBoolean("shareLan", true))
+        private set
+    internal var custom by mutableStateOf(prefs.getString("shareAddresses", "").orEmpty())
+        private set
+    private var allowed = false
+    private var bootHosts = emptySet<String>()
+    private val changes = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) = refresh()
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = refresh()
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+        private fun refresh() {
+            viewModelScope.launch {
+                if (bridge == null) return@launch
+                // The guest only accepts exact Host headers supplied at boot.
+                networks = localNetworks().filter { it.host in bootHosts }
+                reconcile()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun localNetworks(): List<LocalNetwork> = connectivity.allNetworks.flatMap { network ->
+        val caps = connectivity.getNetworkCapabilities(network) ?: return@flatMap emptyList()
+        val addresses = connectivity.getLinkProperties(network)?.linkAddresses?.map { it.address } ?: return@flatMap emptyList()
+        // Carrier NAT also uses 100.64/10. Require Tailscale's IPv6 prefix
+        // on the same VPN before enabling either address automatically.
+        val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val tailscale = vpn && addresses.any { it is Inet6Address && it.inTailnetRange() }
+        val local = !vpn && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        addresses.filterNot { it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress || it.isLinkLocalAddress }
+            .map { LocalNetwork(network, it, tailscale && it.inTailnetRange(), local && it.privateAddress()) }
+    }.distinctBy { it.ip }
+
+    // Parse literals only. A hostname or wildcard must never expand the listener set.
+    private fun resolve(text: String): LocalNetwork? {
+        val ip = text.removeSurrounding("[", "]")
+        if (!ip.matches(Regex("[0-9a-fA-F:.]+")) || (':' !in ip && ip.count { it == '.' } != 3)) return null
+        val address = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29) android.net.InetAddresses.parseNumericAddress(ip)
+            else if (':' in ip || ip.split('.').all { it.toIntOrNull() in 0..255 }) InetAddress.getByName(ip) else null
+        }.getOrNull()
+        return networks.firstOrNull { it.ip == address }
+    }
+
+    internal fun configure(any: Boolean = this.any, tailnet: Boolean = this.tailnet, lan: Boolean = this.lan, custom: String = this.custom) {
+        shareError = null
+        val parts = custom.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (custom != this.custom && parts.any { resolve(it) == null }) {
+            shareError = "Enter IPv4 or IPv6 addresses assigned to this device."
+            return
+        }
+        this.any = any
+        this.tailnet = tailnet
+        this.lan = lan
+        this.custom = parts.joinToString(", ")
+        prefs.edit().putBoolean("shareAny", any).putBoolean("shareTailnet", tailnet).putBoolean("shareLan", lan)
+            .putString("shareAddresses", this.custom).apply()
+        // Turning off an interface must never grant a previously denied permission.
+        allowSharing(android.os.Build.VERSION.SDK_INT < 37 ||
+            app.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+
+    internal fun allowSharing(granted: Boolean) {
+        allowed = granted
+        reconcile()
+    }
+
+    private fun reconcile() {
+        val host = bridge ?: return
+        val wanted = if (running && allowed) {
+            networks.filter { any || (it.tailnet && tailnet) || (it.lan && lan) }.toSet() +
+                custom.split(',').mapNotNull { resolve(it.trim()) }
+        } else emptySet()
+        (listeners.keys - wanted).forEach { listeners[it]?.cancel() }
+        for (network in wanted - listeners.keys) {
+            shared[network] = ""
+            listeners[network] = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    host.listen(network) {
+                        withContext(Dispatchers.Main) { shared[network] = network.address }
+                        // Scope mDNS to the verified interface. Never publish public
+                        // WAN addresses or expose the VM's private control socket.
+                        if (network.tailnet || network.ip.privateAddress()) launch {
+                            // Multicast setup and shutdown can block. Revoking access
+                            // must close the HTTP listener immediately regardless.
+                            try {
+                                advertise(network)
+                            } catch (e: Exception) {
+                                if (isActive) withContext(Dispatchers.Main) {
+                                    shareError = e.message ?: "Could not announce ArchiveBox."
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (isActive) shareError = e.message ?: "Could not verify network access."
+                } finally {
+                    listeners.remove(network)
+                    shared.remove(network)
+                    // A rapid off/on can arrive while the old advertiser is closing.
+                    if (!isActive && viewModelScope.isActive) reconcile()
+                }
+            }
+            listeners.getValue(network).start()
+        }
+    }
+
+    private suspend fun advertise(network: LocalNetwork): Unit = coroutineScope {
+        val lock = app.getSystemService(WifiManager::class.java)?.createMulticastLock("archivebox.share")
+        lock?.acquire()
+        try {
+            JmDNS.create(network.ip).use { dns ->
+                val service = ServiceInfo.create("_archivebox._tcp.local.", "ArchiveBox (${android.os.Build.MODEL})",
+                    5797, 0, 0, mapOf("url" to network.address))
+                dns.registerService(service)
+                awaitCancellation()
+            }
+        } finally {
+            lock?.release()
+        }
+    }
 
     private suspend fun download() {
         directory.mkdirs()
@@ -129,7 +283,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) { downloadLock.withLock { download() } }
                     status = "Starting Linux…"
                     val host = withContext(Dispatchers.IO) {
-                        GuestBridge(image, disk, prefs.getInt("localServerPort", 0), app.assets)
+                        GuestBridge(image, disk, prefs.getInt("localServerPort", 5797), app.assets)
                     }
                     bridge = host
                     host.start()
@@ -141,7 +295,8 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                 val saved = repository.registry.value.servers.firstOrNull { it.server == address }
                 if (key.isEmpty()) key = saved?.token ?: repository.api.signIn(address, "admin", password)
                 val connection = saved?.copy(token = key) ?: ServerConfiguration(name = "This device", server = address, token = key)
-                repository.api.discover(address)
+                // The signed guest is already known to be ArchiveBox. Check its
+                // API directly instead of generating the full OpenAPI schema in WASM.
                 repository.api.testToken(connection)
                 repository.saveConnection(connection)
                 running = true
@@ -155,7 +310,11 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun boot(host: GuestBridge, password: String, fresh: Boolean): String {
         val result = CompletableDeferred<String>()
-        val options = JSONObject().put("origin", address.trimEnd('/')).put("password", password).put("fresh", fresh)
+        networks = localNetworks()
+        bootHosts = networks.map { it.host }.toSet()
+        connectivity.registerNetworkCallback(NetworkRequest.Builder()
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), changes)
+        val options = JSONObject().put("hosts", JSONArray(bootHosts)).put("origin", address.trimEnd('/')).put("password", password).put("fresh", fresh)
             .put("secret", host.secret).put("endpoint", "ws://127.0.0.1:${host.port}/")
             .put("imageSize", image.length()).put("diskSize", diskSize).put("identity", pin.getString("digest"))
         page = WebView(app).apply {
@@ -196,6 +355,11 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
 
     fun stop(reason: String? = null) {
         task?.cancel()
+        listeners.values.toList().forEach { it.cancel() }
+        allowed = false
+        networks = emptyList()
+        shareError = null
+        runCatching { connectivity.unregisterNetworkCallback(changes) }
         page?.destroy()
         page = null
         bridge?.shutdown()
@@ -216,6 +380,51 @@ private class GuestBridge(val image: File, val disk: File, port: Int, private va
     private val streams = ConcurrentHashMap<WebSocket, Channel<Any>>()
     private val pending = ConcurrentHashMap<String, Socket>()
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
+
+    private val control = CompletableDeferred<WebSocket>()
+
+    // The network listener accepts HTTP only. The VM's disk and socket
+    // control channel stays bound to loopback and authenticated separately.
+    suspend fun listen(network: LocalNetwork, verified: suspend CoroutineScope.() -> Unit): Unit = withContext(Dispatchers.IO) {
+        val ws = control.await()
+        val listener = ServerSocket(5797, 32, network.ip)
+        try {
+            launch { acceptRequests(listener, ws, network) }
+            // Probe the guest through this listener with its real Host header.
+            // The health endpoint bypasses host validation, while schema
+            // generation can take longer than an entire boot under emulation.
+            val request = Request.Builder().url(network.address).head().build()
+            OkHttpClient.Builder().followRedirects(false).build().newCall(request).execute().use {
+                check(it.code in 200..399 || it.code == 403) { "ArchiveBox returned HTTP ${it.code} for ${network.host}." }
+            }
+            verified()
+            awaitCancellation()
+        } finally {
+            listener.close()
+            clients.filter { it.localAddress == network.ip && it.localPort == 5797 }.forEach { it.close() }
+        }
+    }
+
+    private suspend fun acceptRequests(listener: ServerSocket, ws: WebSocket, network: LocalNetwork? = null) {
+        while (currentCoroutineContext().isActive && ws.isOpen) {
+            val socket = try { listener.accept() } catch (e: SocketException) { if (listener.isClosed) return else throw e }
+            val peer = socket.inetAddress
+            if (pending.size >= 32 || when {
+                network == null -> !peer.isLoopbackAddress
+                network.tailnet -> !peer.inTailnetRange()
+                network.lan -> !peer.privateAddress()
+                else -> false
+            }) { socket.close(); continue }
+            // Track from accept through forwarding so revoking access also
+            // closes requests still waiting for a WebView stream.
+            clients.add(socket)
+            if (listener.isClosed) { clients.remove(socket); socket.close(); return }
+            val id = UUID.randomUUID().toString()
+            pending[id] = socket
+            scope.launch { delay(10000); pending.remove(id)?.let { clients.remove(it); it.close() } }
+            ws.send(id)
+        }
+    }
 
     override fun onStart() { listening.complete(Unit) }
     override fun onError(ws: WebSocket?, error: Exception) {
@@ -256,14 +465,8 @@ private class GuestBridge(val image: File, val disk: File, port: Int, private va
                     "disk" -> diskIO(ws, frames)
                     "ready" -> {
                         ws.send("ready")
-                        while (isActive && ws.isOpen) {
-                            val socket = http.accept()
-                            if (pending.size >= 32) { socket.close(); continue }
-                            val id = UUID.randomUUID().toString()
-                            pending[id] = socket
-                            ws.send(id)
-                            launch { delay(10000); pending.remove(id)?.close() }
-                        }
+                        control.complete(ws)
+                        acceptRequests(http, ws)
                     }
                     "http" -> pending.remove(hello.getString(2))?.let { forward(it, ws, frames, false) }
                     "dns" -> {

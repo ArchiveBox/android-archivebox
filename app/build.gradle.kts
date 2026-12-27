@@ -42,6 +42,7 @@ tasks.matching { it.name == "validateSigningRelease" || it.name == "packageRelea
     doFirst { check(releaseStore != null) { "Configure the four ANDROID_KEYSTORE_* / ANDROID_KEY_* environment variables for a signed release." } }
 }
 dependencies {
+    implementation("com.google.zxing:core:3.5.4")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
@@ -51,6 +52,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jmdns:jmdns:3.6.5")
     implementation("org.java-websocket:Java-WebSocket:1.6.1")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.apache.commons:commons-compress:1.28.0")

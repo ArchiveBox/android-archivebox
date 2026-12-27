@@ -1,6 +1,11 @@
 package io.archivebox.app.ui
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -76,8 +81,10 @@ import kotlinx.coroutines.CancellationException
             afterPermission = action; permissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
         } else action()
     }
+    var alternatives by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(incoming?.nonce) {
         if (incoming != null) {
+            alternatives = incoming.addresses
             server = incoming.server.orEmpty(); token = incoming.token.orEmpty()
             status = "Review this connection request, then test and save it. Your saved connection hasn't changed."
             onRequestConsumed()
@@ -140,6 +147,7 @@ import kotlinx.coroutines.CancellationException
                 Text("Connect over your home network, Tailscale, or the internet. Use the address you open in a browser.")
             }
         }
+        LocalNetworkAccess(::withNetworkPermission)
         if (registry.servers.isNotEmpty()) {
             SectionTitle("Remembered connections")
             registry.servers.forEach { saved ->
@@ -169,6 +177,12 @@ import kotlinx.coroutines.CancellationException
                         })
                 }
             }
+        }
+        // Never forward credentials between QR destinations or contact an
+        // address until the user chooses it and requests a connection.
+        if (alternatives.size > 1) for (address in alternatives) {
+            FilterChip(selected = server == address, enabled = !busy, onClick = { editServer(address) },
+                label = { Text(address) })
         }
         OutlinedTextField(server, { editServer(it) }, enabled = !busy, label = { Text("Server URL") }, placeholder = { Text("http://archivebox.local:5797") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("connection.url"), leadingIcon = { Icon(Icons.Outlined.Link, null) })
         OutlinedTextField(token, { token = it; status = null }, enabled = !busy, label = { Text("API key") }, singleLine = true, visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().testTag("connection.token"), leadingIcon = { Icon(Icons.Outlined.Key, null) }, trailingIcon = { IconButton(onClick = { showToken = !showToken }) { Icon(if (showToken) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (showToken) "Hide API key" else "Show API key") } })
@@ -216,4 +230,19 @@ import kotlinx.coroutines.CancellationException
             dismissButton = { TextButton(onClick = { forget = null }) { Text("Cancel") } })
     }
     if (disconnect) AlertDialog(onDismissRequest = { disconnect = false }, title = { Text("Disconnect this device?") }, text = { Text("Your archive stays on the server. The saved API key and browser session will be removed from this device.") }, confirmButton = { TextButton(onClick = { scope.launch { repository.clearConnection(); token = ""; status = null; disconnect = false } }) { Text("Disconnect") } }, dismissButton = { TextButton(onClick = { disconnect = false }) { Text("Cancel") } })
+}
+
+@Composable internal fun GuestCode(addresses: List<String>) {
+    // Share just the endpoint. Each device signs in with its own key.
+    val bitmap = remember(addresses) {
+        val link = Uri.Builder().scheme("archivebox").authority("connect").apply {
+            addresses.forEach { appendQueryParameter("server", normalizeServer(it)) }
+        }.build()
+        val code = QRCodeWriter().encode(link.toString(), BarcodeFormat.QR_CODE, 600, 600)
+        val pixels = IntArray(code.width * code.height) { if (code[it % code.width, it / code.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+        Bitmap.createBitmap(pixels, code.width, code.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    Column {
+        Image(bitmap, "Guest QR code", Modifier.fillMaxWidth().aspectRatio(1f))
+    }
 }
