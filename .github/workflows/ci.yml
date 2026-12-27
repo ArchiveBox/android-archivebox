@@ -78,7 +78,8 @@ jobs:
           java-version: 21
       - uses: android-actions/setup-android@v4.0.4
         with:
-          packages: 'platform-tools build-tools;36.0.0 platforms;android-37.0'
+          cmdline-tools-version: "17093898" # 24.0
+          packages: 'platform-tools build-tools;37.0.0 platforms;android-37.2'
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v6
       - name: Compile, lint, and test
@@ -130,7 +131,7 @@ jobs:
           ref: ${{ env.BACKEND_REVISION }}
           path: backend
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           python-version: '3.13'
       - name: Install the real ArchiveBox server
@@ -139,7 +140,7 @@ jobs:
           uv sync --frozen --project backend
       - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
+          version: 12.31.0
       - name: Archive real pages and start the server
         run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/archivebox-capture"
       - uses: actions/download-artifact@v8
@@ -162,13 +163,14 @@ jobs:
       # Older runner-provided avdmanager versions misread API 37.0 as android-0.
       - uses: android-actions/setup-android@v4.0.4
         with:
+          cmdline-tools-version: "17093898" # 24.0
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: false
       - name: Use current tools at the emulator action's fixed SDK path
         shell: bash
         run: |
           sdk_tools=$(dirname "$(dirname "$(command -v sdkmanager)")")
-          grep -Eq '^Pkg.Revision=22\.' "$sdk_tools/source.properties"
+          grep -Eq '^Pkg.Revision=24\.' "$sdk_tools/source.properties"
           if [[ "$sdk_tools" != "$ANDROID_HOME/cmdline-tools/latest" ]]; then
             if [[ -e "$ANDROID_HOME/cmdline-tools/latest" ]]; then
               mv "$ANDROID_HOME/cmdline-tools/latest" "$RUNNER_TEMP/android-cmdline-tools-preinstalled"
@@ -233,7 +235,7 @@ jobs:
         with:
           name: android-screenshots
           path: artifacts/screenshots
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10
       - name: Build website from this revision's verified captures
         env:
           GH_TOKEN: ${{ github.token }}
@@ -269,7 +271,8 @@ jobs:
           java-version: 21
       - uses: android-actions/setup-android@v4.0.4
         with:
-          packages: 'platform-tools build-tools;36.0.0 platforms;android-37.0'
+          cmdline-tools-version: "17093898" # 24.0
+          packages: 'platform-tools build-tools;37.0.0 platforms;android-37.2'
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v6
       - name: Restore persistent signing identity
