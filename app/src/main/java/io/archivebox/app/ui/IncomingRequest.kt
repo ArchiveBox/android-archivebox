@@ -11,6 +11,7 @@ data class IncomingRequest(
     val token: String? = null,
     val snapshot: String? = null,
     val externalShare: Boolean = false,
+    val addresses: List<String> = emptyList(),
     val nonce: String = UUID.randomUUID().toString(),
 ) {
     companion object {
@@ -41,7 +42,11 @@ data class IncomingRequest(
             return when (uri.host) {
                 "add" -> IncomingRequest("add", uri.getQueryParameter("url") ?: uri.getQueryParameter("urls").orEmpty())
                 "search" -> IncomingRequest("search", uri.getQueryParameter("q") ?: uri.getQueryParameter("query").orEmpty())
-                "connect" -> IncomingRequest("connect", server = uri.getQueryParameter("server") ?: uri.getQueryParameter("url"), token = uri.getQueryParameter("api_key") ?: uri.getQueryParameter("token"))
+                "connect" -> {
+                    val addresses = uri.getQueryParameters("server").distinct()
+                    IncomingRequest("connect", server = addresses.firstOrNull() ?: uri.getQueryParameter("url"),
+                        addresses = addresses, token = uri.getQueryParameter("api_key") ?: uri.getQueryParameter("token"))
+                }
                 "snapshot" -> IncomingRequest("snapshot", server = uri.getQueryParameter("server"), snapshot = uri.getQueryParameter("id") ?: uri.pathSegments.firstOrNull())
                 else -> null
             }
