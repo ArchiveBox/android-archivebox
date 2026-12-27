@@ -1,0 +1,19 @@
+app/src/main/java/io/archivebox/app/ui/ConnectionSettings.kt
+  s_557010352b5004::t_7c592371aa55e8 27-28,126-132,174,263,279-280,308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "543a038da8dc83a6c43d325eb7ade8e9ed9d7d2e",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
