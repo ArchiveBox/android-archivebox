@@ -1,0 +1,61 @@
+app/build.gradle.kts
+  s_5322c8a721b9a7::t_af8ef01ec674ba 45
+app/src/androidTest/java/io/archivebox/app/ClientParityTest.kt
+  s_5ec7e1aa914d69::t_e9d63d176324fa 109
+app/src/main/AndroidManifest.xml
+  s_5ec7e1aa914d69::t_05089e8daa1b85 7-9
+app/src/main/java/io/archivebox/app/data/ArchiveApi.kt
+  s_5322c8a721b9a7::t_eca46ee0161b8a 4-6,166-209,223,228,235,249,262,270,277,290,318-319,322
+app/src/main/java/io/archivebox/app/data/ArchiveRepository.kt
+  s_5322c8a721b9a7::t_95c3e8e3e1e143 62-90
+app/src/main/java/io/archivebox/app/data/ServerConfiguration.kt
+  s_557010352b5004::t_135e74f5180372 14-15,21-23,51-52,66-67,81
+app/src/main/java/io/archivebox/app/ui/AddScreen.kt
+  s_557010352b5004::t_6e09b3dbbc87b9 107
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_5322c8a721b9a7::t_9c884695e6aea6 82,199,210-214,240,276-279,465,555-558,567,572
+app/src/main/java/io/archivebox/app/ui/ConnectionSettings.kt
+  s_5322c8a721b9a7::t_aad4845ff42fae 4-5,7-13,16,37,53-100,114,116,145-166,169-173,187-194,196,212,236-237,240,249-254,257,265-267,270-272,282,285-292,303-308,310,312-313,316,333,339-343,347-364
+app/src/main/java/io/archivebox/app/ui/HomeProgress.kt
+  s_557010352b5004::t_dd74df4cf1deef 80-82
+app/src/main/java/io/archivebox/app/ui/RecoverySignIn.kt
+  s_5322c8a721b9a7::t_984867262014ee 43-48,57
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  s_5322c8a721b9a7::t_1d345c7fd60659 152,352-355,373-383
+app/src/main/java/io/archivebox/app/ui/SetupGuide.kt
+  s_5322c8a721b9a7::t_f2d40d673b4699 38,69
+app/src/test/java/io/archivebox/app/data/ServerRegistryTest.kt
+  s_5322c8a721b9a7::t_86af39f34da9e4 7-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "221f4d288c57af6e2eb5801d3909c75ae69ee4d8",
+  "prompts": {},
+  "sessions": {
+    "s_5322c8a721b9a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b4b2-f7a1-7e02-b74c-0356f28aa81f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
