@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">ArchiveBox</string>
     <string name="widget_description">Save links and search your archive from your home screen.</string>
+    <color name="ic_launcher_background">#9C2E55</color>
     <style name="Theme.ArchiveBox" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
