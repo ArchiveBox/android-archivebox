@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_557010352b5004::t_feebdf731bc881 134,238
+.github/workflows/pages.yml
+  s_557010352b5004::t_fd9c791b69fb22 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5504cca0ff66969a2a24018526e00cf5df78a655",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
