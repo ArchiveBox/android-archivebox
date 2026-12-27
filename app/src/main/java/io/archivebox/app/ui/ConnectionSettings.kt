@@ -24,6 +24,8 @@ import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -121,6 +123,13 @@ import kotlinx.coroutines.CancellationException
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
+    val connectActions = remember { BringIntoViewRequester() }
+    // A scan can add a row above the form. Wait for layout so long server
+    // lists don't leave the sign-in fields and scan result off screen.
+    suspend fun showConnection() {
+        withFrameNanos { }
+        connectActions.bringIntoView()
+    }
     DisposableEffect(view) {
         val previous = view.importantForAutofill
         view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -162,6 +171,7 @@ import kotlinx.coroutines.CancellationException
                     }
                 }
             } catch (e: IllegalArgumentException) { error = e.message }
+            showConnection()
         }
     }
     LaunchedEffect(incoming?.nonce) {
@@ -250,6 +260,7 @@ import kotlinx.coroutines.CancellationException
                             server = reachable.server; token = saved.token; showToken = false
                             if (saved.token.isBlank()) {
                                 status = "Enter your API key for ${saved.displayName}."
+                                showConnection()
                                 return@launch
                             }
                             repository.selectConnection(saved.id)
@@ -265,8 +276,8 @@ import kotlinx.coroutines.CancellationException
                     ListItem(headlineContent = { Text(saved.displayName) }, supportingContent = {
                         if (saved.endpoints.size > 1) Text("${saved.endpoints.size} addresses") else Text(saved.server)
                     },
-                        leadingContent = { Icon(Icons.Outlined.History, null) }, trailingContent = {
-                            Row {
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (!saved.isLocalhost) {
                                     IconButton(onClick = { pairing = saved.endpoints }) { Icon(Icons.Outlined.QrCode, "Show QR code") }
                                 }
@@ -294,7 +305,7 @@ import kotlinx.coroutines.CancellationException
         error?.let { ErrorCard(it) }
         status?.let { Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.testTag("connection.status")) { Text(it, Modifier.fillMaxWidth().padding(16.dp)) } }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.bringIntoViewRequester(connectActions), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { check(false) }, enabled = !busy && server.isNotBlank() && token.isNotBlank(), modifier = Modifier.weight(1f).testTag("connection.test")) { Text("Test connection") }
             Button(onClick = { check(true) }, enabled = !busy && server.isNotBlank() && token.isNotBlank(), modifier = Modifier.weight(1f).testTag("connection.save")) { Text("Test & save") }
         }
