@@ -47,8 +47,7 @@ abx install opencode --binproviders=env,pnpm
 # Install the full persona defaults so the gallery exercises the same
 # captures that users get when adding URLs from the app.
 abx install
-# Known-content UI assertions use a maintained public fixture shared with the
-# downloader tests, rather than marketing pages that have begun rate limiting.
+# The gallery checks page content, so use stable public pages shared with the plugin tests.
 abx add --depth=0 --tag=reference,research \
     https://cowpig.github.io/about/ https://cowpig.github.io/
 server_pid=''
