@@ -11,7 +11,13 @@ data class ServerConfiguration(
     val server: String,
     val token: String,
     val persona: String? = null,
-)
+) {
+    val isLocalhost: Boolean get() {
+        val host = runCatching { java.net.URI(server).host }.getOrNull()?.lowercase() ?: return false
+        return host in setOf("localhost", "127.0.0.1", "::1", "[::1]") || host.endsWith(".localhost")
+    }
+    val displayName get() = if (isLocalhost) "Localhost" else name
+}
 
 data class ServerRegistry(
     val schema_version: Int = 1,

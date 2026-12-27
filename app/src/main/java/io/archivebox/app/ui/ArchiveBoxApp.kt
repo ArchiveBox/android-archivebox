@@ -544,7 +544,7 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
 ) {
     var switching by remember { mutableStateOf(false) }
     Box {
-        val label = connection?.server?.let { if (compact) Uri.parse(it).authority else Uri.parse(it).host } ?: "Choose server"
+        val label = if (connection?.isLocalhost == true) "Localhost" else connection?.server?.let { if (compact) Uri.parse(it).authority else Uri.parse(it).host } ?: "Choose server"
         if (compact) TextButton(onClick = { switching = true }, modifier = Modifier.widthIn(max = 128.dp).testTag("sidebar.serverSwitcher")) {
             Text(label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Outlined.ArrowDropDown, "Switch server")
@@ -555,7 +555,14 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
         }
         DropdownMenu(expanded = switching, onDismissRequest = { switching = false }) {
             servers.forEach { server -> DropdownMenuItem(
-                text = { Text(server.server) },
+                text = {
+                    if (server.isLocalhost) {
+                        Column {
+                            Text("Localhost")
+                            if (servers.any { it.id != server.id && it.isLocalhost }) Text(server.server, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else Text(server.server)
+                },
                 leadingIcon = { Icon(if (server.id == connection?.id) Icons.Outlined.CheckCircle else Icons.Outlined.Dns, null) },
                 onClick = { switching = false; if (server.id != connection?.id) onSwitch(server) },
                 modifier = Modifier.testTag("sidebar.switchServer.${server.id}")

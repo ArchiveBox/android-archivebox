@@ -132,7 +132,12 @@ class ClientParityTest {
         shot("remembered")
         click("tab.Archive")
         node("sidebar.serverSwitcher").assertIsDisplayed()
-        click("sidebar.serverSwitcher"); click("sidebar.switchServer.${firstSaved.id}")
+        click("sidebar.serverSwitcher")
+        for (saved in listOf(firstSaved, secondSaved)) {
+            val label = if (saved.isLocalhost) "Localhost" else saved.server
+            node("sidebar.switchServer.${saved.id}").assertTextContains(label)
+        }
+        click("sidebar.switchServer.${firstSaved.id}")
         compose.waitUntil(10_000) { ArchiveRepository(context).registry.value.active_server_id == firstSaved.id }
         assertEquals(registry.default_server_ids, ArchiveRepository(context).registry.value.default_server_ids)
         click("sidebar.searchField"); await("browser.ready")
@@ -152,7 +157,7 @@ class ClientParityTest {
         click("tab.Settings")
         click("history.server.${firstSaved.id}", scroll = true)
         compose.waitUntil(10_000) { ArchiveRepository(context).registry.value.active_server_id == firstSaved.id }
-        compose.waitUntil(30_000) { compose.onAllNodesWithText("Connected to ${firstSaved.name}.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Connected to ${firstSaved.displayName}.", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue("Remembered selection must restore its own API key", token == ArchiveRepository(context).registry.value.active_server?.token)
         shot("remembered-selected")
         // Forget through the UI, preserving any profiles that predated this acceptance run.

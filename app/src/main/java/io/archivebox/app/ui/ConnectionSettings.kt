@@ -149,16 +149,16 @@ import kotlinx.coroutines.CancellationException
                         try {
                             repository.selectConnection(saved.id)
                             server = saved.server; token = saved.token; showToken = false
-                            status = "Checking ${saved.name}…"
+                            status = "Checking ${saved.displayName}…"
                             repository.api.discover(saved.server)
                             repository.api.testToken(saved)
-                            status = "Connected to ${saved.name}. Your saved API key is ready."
+                            status = "Connected to ${saved.displayName}. Your saved API key is ready."
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (e: Exception) { status = null; error = e.message ?: "Couldn't switch servers." }
                         finally { busy = false }
                     }
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("history.server.${saved.id}")) {
-                    ListItem(headlineContent = { Text(saved.name) }, supportingContent = { Text(saved.server) },
+                    ListItem(headlineContent = { Text(saved.displayName) }, supportingContent = { Text(saved.server) },
                         leadingContent = { Icon(Icons.Outlined.History, null) }, trailingContent = {
                             Row {
                                 if (saved.token.isNotBlank()) Icon(Icons.Outlined.CheckCircle, "Saved API key; ready to switch")
