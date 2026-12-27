@@ -1,0 +1,27 @@
+.github/workflows/ci.yml
+  s_557010352b5004::t_5b2e8ed40f9391 81-82,134,143,166,173,238,274-275
+.github/workflows/pages.yml
+  s_557010352b5004::t_e7a71a7a95d89b 43
+app/build.gradle.kts
+  s_557010352b5004::t_aa4d48fd26e571 8-9,37,45-48,52,54,59,64,68,71,77
+build.gradle.kts
+  s_557010352b5004::t_d45ba5a13eda0b 2-3
+gradle/wrapper/gradle-wrapper.properties
+  s_557010352b5004::t_52d27680c1e7eb 3-4,6-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a5871e4618ddc54a24dd8a1a86172870e9f84d8",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
