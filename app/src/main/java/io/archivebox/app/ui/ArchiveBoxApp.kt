@@ -79,7 +79,7 @@ internal class NavigationState : ViewModel() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ArchiveBoxApp(repository: ArchiveRepository, incoming: IncomingRequest?, onConsumed: () -> Unit, onFinishShare: () -> Unit) {
     val registry by repository.registry.collectAsStateWithLifecycle()
-    val connection = registry.active_server
+    val connection = registry.active_server?.takeIf { it.token.isNotBlank() }
     val browserState = remember(connection?.id, connection?.server, connection?.token) { ServerBrowserState() }
     DisposableEffect(browserState) { onDispose { browserState.close() } }
     val setupDismissed by repository.setupDismissed.collectAsStateWithLifecycle()
@@ -196,7 +196,7 @@ internal class NavigationState : ViewModel() {
             "snapshot" -> {
                 val c = connection
                 if (c == null) { routeError = "Connect to your server before opening an archived page."; screen = "Settings" }
-                else if (incoming.server != null && runCatching { normalizeServer(incoming.server) }.getOrNull() != c.server) {
+                else if (incoming.server != null && runCatching { normalizeServer(incoming.server) }.getOrNull() !in c.endpoints) {
                     routeError = "This page belongs to a different server. Connect to that server in Settings first."
                 } else if (incoming.snapshot?.let(ArchiveApi::validId) == true) {
                     transferMenu = null
@@ -207,7 +207,11 @@ internal class NavigationState : ViewModel() {
         onConsumed()
     }
     if ((!setupDismissed && connection == null && incoming == null && shareRequest == null && connectionRequest == null) || showGuide) {
-        SetupGuide(onLocal = { localSetup = true }, onConnect = { scope.launch { repository.dismissSetup(); showGuide = false; screen = "Settings" } }, onDiscover = {
+        SetupGuide(onLocal = { localSetup = true }, onScan = {
+            connectionRequest = it
+            showGuide = false
+            screen = "Settings"
+        }, onConnect = { scope.launch { repository.dismissSetup(); showGuide = false; screen = "Settings" } }, onDiscover = {
             repository.dismissSetup(); showGuide = false; discoverOnOpen = true; screen = "Settings"
         }, onDismiss = {
             scope.launch { repository.dismissSetup(); showGuide = false }
@@ -233,7 +237,7 @@ internal class NavigationState : ViewModel() {
                 menuServerId = connection?.id
             }
         }
-        val savedServers = registry.servers.filter { it.token.isNotBlank() }
+        val savedServers = registry.servers
         val progress = rememberHomeProgress(repository, connection, home)
         fun selectTab(destination: String) {
             if (destination != "Search" || connection == null) {
@@ -269,7 +273,10 @@ internal class NavigationState : ViewModel() {
         }
         val switchServer: (ServerConfiguration) -> Unit = { selected ->
             noteUserNavigation()
-            scope.launch {
+            if (selected.token.isBlank()) {
+                connectionRequest = IncomingRequest("connect", server = selected.server, addresses = selected.endpoints)
+                navigateTo("Settings", closeBrowser = true)
+            } else scope.launch {
                 try { repository.selectConnection(selected.id) }
                 catch (e: Exception) { routeError = e.message ?: "Couldn't switch servers." }
             }
@@ -455,7 +462,7 @@ internal class NavigationState : ViewModel() {
                         if (servers.size > 1) ServerSwitcher(connection, servers, onSwitch)
                         else TextButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Outlined.Dns, null)
-                            Text(Uri.parse(connection.server).authority ?: connection.server, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(connection.displayName, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.ChevronRight, null)
                         }
                     }
@@ -545,10 +552,10 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
 ) {
     var switching by remember { mutableStateOf(false) }
     Box {
-        val label = if (connection?.isLocalhost == true) "Localhost" else connection?.server?.let { if (compact) Uri.parse(it).authority else Uri.parse(it).host } ?: "Choose server"
-        if (compact) TextButton(onClick = { switching = true }, modifier = Modifier.widthIn(max = 128.dp).testTag("sidebar.serverSwitcher")) {
-            Text(label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Outlined.ArrowDropDown, "Switch server")
+        val label = connection?.displayName ?: "Choose server"
+        if (compact) TextButton(onClick = { switching = true }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.widthIn(max = 136.dp).testTag("sidebar.serverSwitcher")) {
+            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Outlined.ArrowDropDown, "Switch server", modifier = Modifier.size(18.dp))
         } else OutlinedButton(onClick = { switching = true }, modifier = Modifier.fillMaxWidth().testTag("sidebar.serverSwitcher")) {
             Icon(Icons.Outlined.Dns, null)
             Text(label, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -557,12 +564,12 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
         DropdownMenu(expanded = switching, onDismissRequest = { switching = false }) {
             servers.forEach { server -> DropdownMenuItem(
                 text = {
-                    if (server.isLocalhost) {
+                    if (server.isLocalhost && server.endpoints.size == 1) {
                         Column {
                             Text("Localhost")
                             if (servers.any { it.id != server.id && it.isLocalhost }) Text(server.server, style = MaterialTheme.typography.bodySmall)
                         }
-                    } else Text(server.server)
+                    } else Text(server.shortest)
                 },
                 leadingIcon = { Icon(if (server.id == connection?.id) Icons.Outlined.CheckCircle else Icons.Outlined.Dns, null) },
                 onClick = { switching = false; if (server.id != connection?.id) onSwitch(server) },

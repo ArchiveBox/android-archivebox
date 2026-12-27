@@ -40,8 +40,12 @@ import kotlinx.coroutines.launch
             error?.let { Text(it, modifier = Modifier.testTag("recovery.error")) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton(enabled = !busy, onClick = {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(keyRecoveryUrl(saved.server)))) }
-                    .onSuccess { dismiss() }.onFailure { error = "Could not open your browser." }
+                job = scope.launch {
+                    runCatching {
+                        val address = repository.api.route(saved).server
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(keyRecoveryUrl(address))))
+                    }.onSuccess { dismiss() }.onFailure { error = "Could not open your browser." }
+                }
             }) { Text("Browser sign-in / SSO: get a key manually") }
         } },
         confirmButton = { Button(enabled = supportsPassword && !busy && username.isNotBlank() && password.isNotEmpty(), modifier = Modifier.testTag("recovery.submit"), onClick = {
@@ -50,7 +54,7 @@ import kotlinx.coroutines.launch
             busy = true; error = null
             job = scope.launch {
                 try {
-                    val token = repository.api.signIn(saved.server, requestedUsername, requestedPassword)
+                    val token = repository.api.signIn(repository.api.route(saved).server, requestedUsername, requestedPassword)
                     repository.api.testToken(saved.copy(token = token))
                     repository.replaceRejectedKey(saved, token)
                     password = ""

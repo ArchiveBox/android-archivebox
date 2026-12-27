@@ -42,6 +42,7 @@ tasks.matching { it.name == "validateSigningRelease" || it.name == "packageRelea
     doFirst { check(releaseStore != null) { "Configure the four ANDROID_KEYSTORE_* / ANDROID_KEY_* environment variables for a signed release." } }
 }
 dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")

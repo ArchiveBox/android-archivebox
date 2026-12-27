@@ -11,12 +11,16 @@ data class ServerConfiguration(
     val server: String,
     val token: String,
     val persona: String? = null,
+    val addresses: List<String> = emptyList(),
+    val collectionId: String? = null,
 ) {
     val isLocalhost: Boolean get() {
         val host = runCatching { java.net.URI(server).host }.getOrNull()?.lowercase() ?: return false
         return host in setOf("localhost", "127.0.0.1", "::1", "[::1]") || host.endsWith(".localhost")
     }
-    val displayName get() = if (isLocalhost) "Localhost" else name
+    val endpoints get() = (listOf(server) + addresses).distinct()
+    val shortest get() = endpoints.minWith(compareBy<String> { it.length }.thenBy { it })
+    val displayName get() = if (isLocalhost && endpoints.size == 1) "Localhost" else shortest.removePrefix("https://").removePrefix("http://").trimEnd('/')
 }
 
 data class ServerRegistry(
@@ -44,7 +48,8 @@ data class ServerRegistry(
     fun toJson(): JSONObject {
         validate()
         val items = servers.map { item -> JSONObject().put("id", item.id).put("name", item.name)
-            .put("server", item.server).put("token", item.token).put("persona", item.persona ?: JSONObject.NULL) }
+            .put("server", item.server).put("addresses", JSONArray(item.addresses)).put("collectionId", item.collectionId)
+            .put("token", item.token).put("persona", item.persona ?: JSONObject.NULL) }
         return JSONObject().put("schema_version", schema_version).put("servers", JSONArray(items))
             .put("active_server_id", active_server_id ?: JSONObject.NULL).put("default_server_ids", JSONArray(default_server_ids))
     }
@@ -58,6 +63,8 @@ data class ServerRegistry(
                     val item = items.getJSONObject(index)
                     ServerConfiguration(id = item.getString("id"), name = item.getString("name"),
                         server = item.getString("server"), token = item.getString("token"),
+                        addresses = item.optJSONArray("addresses")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(),
+                        collectionId = if (item.isNull("collectionId")) null else item.getString("collectionId"),
                         persona = if (item.isNull("persona")) null else item.getString("persona"))
                 },
                 active_server_id = if (json.isNull("active_server_id")) null else json.getString("active_server_id"),
@@ -71,7 +78,7 @@ data class ServerRegistry(
     fun validate() {
         val ids = servers.map { it.id }.toSet()
         require(schema_version == 1 && ids.size == servers.size &&
-            servers.all { runCatching { UUID.fromString(it.id).toString() == it.id && java.net.URI(it.server).let { url -> url.scheme in listOf("http", "https") && url.host != null && url.userInfo == null && url.query == null && url.fragment == null } }.getOrDefault(false) } &&
+            servers.all { runCatching { UUID.fromString(it.id).toString() == it.id && it.endpoints.all { address -> java.net.URI(address).let { url -> url.scheme in listOf("http", "https") && url.host != null && url.userInfo == null && url.query == null && url.fragment == null } } }.getOrDefault(false) } &&
             (active_server_id == null || active_server_id in ids) &&
             default_server_ids.distinct().size == default_server_ids.size && default_server_ids.all { it in ids }) {
             "Saved server settings are invalid or from an unsupported version."

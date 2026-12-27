@@ -77,6 +77,9 @@ internal data class HomeProgressState(
                 } catch (_: HomeProgressUnavailable) {
                     state = state.copy(offline = false, unavailable = true, latencyMs = null)
                 } catch (_: Exception) {
+                    // A web session belongs to one origin. Reopen it via
+                    // the same address selection as all other operations.
+                    if (connection.endpoints.size > 1) session = null
                     state = state.copy(offline = true, unavailable = false, latencyMs = null)
                 }
                 delay(if (state.unavailable) 30_000 else 5_000)

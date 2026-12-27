@@ -1,6 +1,9 @@
 package io.archivebox.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -160,6 +163,50 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         JSONObject(data)
     }
 
+    // Race read-only, unauthenticated probes, never the operation itself.
+    // The login page sets a collection-specific CSRF cookie name. Compare
+    // its suffix to avoid sending a saved key to a different archive that
+    // reused a DHCP lease. No probe cookie is stored or replayed.
+    private val probe = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
+
+    internal suspend fun collectionId(url: String): String? = suspendCancellableCoroutine { pending ->
+        val request = Request.Builder().url(normalizeServer(url) + "admin/login/").head().build()
+        val call = probe.newCall(request)
+        pending.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = pending.resume(null)
+            override fun onResponse(call: Call, response: Response) = response.use {
+                val id = it.headers("Set-Cookie").firstNotNullOfOrNull { cookie ->
+                    Regex("^archivebox_csrftoken_([a-zA-Z0-9_-]+)=").find(cookie)?.groupValues?.get(1)
+                }
+                pending.resume(id?.takeIf { response.isSuccessful })
+            }
+        })
+    }
+
+    suspend fun route(connection: ServerConfiguration): ServerConfiguration {
+        val urls = connection.endpoints
+        if (urls.size == 1) return connection
+        return coroutineScope {
+            val answers = Channel<Pair<String, String>?>(urls.size)
+            val jobs = urls.map { url ->
+                launch { answers.send(collectionId(url)?.let { url to it }) }
+            }
+            try {
+                repeat(urls.size) {
+                    val (url, id) = answers.receive() ?: return@repeat
+                    if (connection.collectionId != null && id != connection.collectionId) return@repeat
+                    if (connection.collectionId == null && connection.token.isNotBlank() && url != connection.server) return@repeat
+                    if (connection.server.startsWith("https:") && !url.startsWith("https:")) return@repeat
+                    return@coroutineScope connection.copy(server = url, addresses = urls - url, collectionId = id)
+                }
+                throw IOException("Could not reach this archive at any saved address.")
+            } finally {
+                jobs.forEach { it.cancel() }
+            }
+        }
+    }
+
     suspend fun discover(input: String): String {
         val server = normalizeServer(input)
         val schema = request(server, "api/v1/openapi.json")
@@ -173,19 +220,19 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
 
     suspend fun testToken(connection: ServerConfiguration) {
         require(connection.token.isNotBlank()) { "Enter your API key." }
-        val result = request(connection.server, "api/v1/auth/check_api_token", body = JSONObject().put("token", connection.token))
+        val result = request(route(connection).server, "api/v1/auth/check_api_token", body = JSONObject().put("token", connection.token))
         validateTokenResponse(result)
     }
 
     suspend fun tagSuggestions(connection: ServerConfiguration, query: String): List<String> {
-        val result = request(connection.server, "api/v1/core/tags/autocomplete/", connection.token, query = mapOf("q" to query))
+        val result = request(route(connection).server, "api/v1/core/tags/autocomplete/", connection.token, query = mapOf("q" to query))
         return normalizeTags(result.getJSONArray("tags").objects().map { it.getString("name") })
     }
 
     suspend fun personas(connection: ServerConfiguration): List<ServerPersona> {
         val result = mutableListOf<ServerPersona>()
         while (true) {
-            val page = request(connection.server, "api/v1/personas/personas", connection.token, query = mapOf("offset" to result.size.toString()))
+            val page = request(route(connection).server, "api/v1/personas/personas", connection.token, query = mapOf("offset" to result.size.toString()))
             val items = page.getJSONArray("items").objects()
             result += items.map { ServerPersona(it.getString("id"), it.getString("name")) }
             if (result.size >= page.getInt("total_items")) return result
@@ -199,7 +246,7 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         // login profile isn't silently recreated without its browser data.
         val persona = connection.persona ?: "Default"
         require(persona == "Default" || personas(connection).any { it.name == persona }) { "The selected persona is unavailable. Choose one in Add URLs." }
-        val result = request(connection.server, "api/v1/cli/add", connection.token,
+        val result = request(route(connection).server, "api/v1/cli/add", connection.token,
             JSONObject().put("urls", JSONArray(urls)).put("persona", persona).put("depth", 0))
         require(result.optBoolean("success") && (result.optJSONArray("errors")?.length() ?: 0) == 0) { "Server did not confirm submission. Check your archive before trying again." }
         val receipt = result.getJSONObject("result")
@@ -212,7 +259,7 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
     suspend fun updateTags(connection: ServerConfiguration, receipt: SubmissionReceipt, tags: List<String>) {
         require(receipt.server_id == connection.id && validId(receipt.crawl_id))
         val normalized = normalizeTags(tags)
-        val result = request(connection.server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token,
+        val result = request(route(connection).server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token,
             JSONObject().put("tags", JSONArray(normalized)), "PATCH")
         require(result.getString("id") == receipt.crawl_id &&
             normalizeTags(listOf(result.getString("tags_str"))).map(String::lowercase).toSet() == normalized.map(String::lowercase).toSet()) { "Server did not confirm the tag update." }
@@ -220,14 +267,14 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         // edits must also update this submission's existing snapshots.
         var offset = 0
         while (true) {
-            val page = request(connection.server, "api/v1/core/snapshots", connection.token,
+            val page = request(route(connection).server, "api/v1/core/snapshots", connection.token,
                 query = mapOf("crawl_id" to receipt.crawl_id, "limit" to "100", "offset" to offset.toString()))
             val items = page.getJSONArray("items").objects()
             for (snapshot in items) {
                 if (snapshot.getString("crawl_id") != receipt.crawl_id || snapshot.getString("url") !in receipt.queued_urls) continue
                 val id = snapshot.getString("id")
                 require(validId(id)) { "Server returned an invalid snapshot ID." }
-                val updated = request(connection.server, "api/v1/core/snapshot/$id", connection.token,
+                val updated = request(route(connection).server, "api/v1/core/snapshot/$id", connection.token,
                     JSONObject().put("tags", JSONArray(normalized)), "PATCH")
                 require(updated.getString("id") == id && updated.getString("crawl_id") == receipt.crawl_id &&
                     normalizeTags(updated.getJSONArray("tags").strings()).map(String::lowercase).toSet() == normalized.map(String::lowercase).toSet()) { "Server did not confirm the snapshot tag update." }
@@ -240,7 +287,7 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
 
     suspend fun removeSubmission(connection: ServerConfiguration, receipt: SubmissionReceipt) {
         require(receipt.server_id == connection.id && validId(receipt.crawl_id))
-        val result = request(connection.server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token, method = "DELETE")
+        val result = request(route(connection).server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token, method = "DELETE")
         require(result.optBoolean("success") && result.getString("crawl_id") == receipt.crawl_id) { "Server did not confirm removal." }
     }
 
@@ -268,10 +315,11 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         browserSession(connection, homeSessionBootstrap = true)
 
     private suspend fun browserSession(connection: ServerConfiguration, homeSessionBootstrap: Boolean): BrowserSession {
-        val result = request(connection.server, "api/v1/auth/browser_session", connection.token, JSONObject(),
+        val destination = route(connection)
+        val result = request(destination.server, "api/v1/auth/browser_session", connection.token, JSONObject(),
             homeSessionBootstrap = homeSessionBootstrap)
         val admin = result.getString("admin_url")
-        val source = connection.server.toHttpUrl()
+        val source = destination.server.toHttpUrl()
         val target = admin.toHttpUrl()
         require(target.username.isEmpty() && target.password.isEmpty() && target.query == null && target.fragment == null &&
             target.encodedPath.endsWith("/admin/")) { "Server returned an invalid administrator address." }

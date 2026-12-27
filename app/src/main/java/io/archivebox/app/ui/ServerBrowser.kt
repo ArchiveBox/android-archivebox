@@ -149,6 +149,7 @@ internal class ServerBrowserState {
     var progress by state.progress
     var canBack by state.canBack
     var reload by remember { mutableIntStateOf(0) }
+    var rerouting by remember(connection.id) { mutableStateOf(false) }
     // Opening Search while Home is preparing it must keep the same request;
     // cancelling and restarting authentication makes an early tap slower.
     val active = visible || prepare
@@ -348,7 +349,10 @@ internal class ServerBrowserState {
                                 }
                                 ready = currentSession != null && url != "about:blank" && error == null
                                 openTransferMenu(view, url)
-                                if (ready) rememberSearchPage(view, url)
+                                if (ready) {
+                                    rerouting = false
+                                    rememberSearchPage(view, url)
+                                }
                             }
                             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                                 // The results stream can replace its query URL without loading another document.
@@ -366,7 +370,17 @@ internal class ServerBrowserState {
                                 view.tag = url
                                 record(route + (page.encodedQuery?.let { "?$it" } ?: ""), if (route == SEARCH_EDITOR_PATH) null else page.queryParameter("q").orEmpty())
                             }
-                            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) { if (request.isForMainFrame) { ready = false; error = "Couldn't load this page. ${failure.description}" } }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
+                                if (!request.isForMainFrame) return
+                                ready = false
+                                // Only a read can be reopened safely after losing the network.
+                                // Reauthenticate on the new origin rather than moving its cookie.
+                                if (!rerouting && connection.endpoints.size > 1 && request.method == "GET" &&
+                                    failure.errorCode in listOf(ERROR_CONNECT, ERROR_TIMEOUT, ERROR_HOST_LOOKUP, ERROR_IO)) {
+                                    rerouting = true
+                                    reload++
+                                } else error = "Couldn't load this page. ${failure.description}"
+                            }
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                                 if (!request.isForMainFrame) return
                                 val authenticated = currentSession ?: return

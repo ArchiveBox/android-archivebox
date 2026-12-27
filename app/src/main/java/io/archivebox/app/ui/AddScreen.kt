@@ -104,7 +104,7 @@ internal class SubmissionState(initialText: String, initialPersona: String) : Vi
                 Icon(if (removed) Icons.Outlined.DeleteOutline else if (receipt != null) Icons.Outlined.CheckCircle else Icons.Outlined.BookmarkAdd, null, Modifier.size(38.dp))
                 Text(if (removed) "Removed from server" else if (receipt != null) "Saved to your server" else "Worth keeping.", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag(if (removed) "share.undone" else if (receipt != null) "share.accepted" else "add.heading"))
                 Text(if (removed) "This submission was removed. Previous captures are kept." else if (receipt != null) "ArchiveBox has accepted your links. Your server will capture them in the background." else "Save links now and revisit them long after the web moves on.")
-                Text(connection.server, style = MaterialTheme.typography.labelMedium)
+                Text(connection.shortest, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (!removed) {

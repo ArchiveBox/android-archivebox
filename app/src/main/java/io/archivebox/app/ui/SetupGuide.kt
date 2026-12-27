@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
  * then hands connection and discovery to Settings through the existing callback.
  */
 @Composable
-internal fun SetupGuide(onLocal: () -> Unit, onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover: () -> Unit = onConnect) {
+internal fun SetupGuide(onLocal: () -> Unit, onConnect: () -> Unit, onDismiss: () -> Unit, onDiscover: () -> Unit = onConnect, onScan: (IncomingRequest) -> Unit) {
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     val guideScrollState = remember(route) { androidx.compose.foundation.ScrollState(0) }
     BackHandler(route != null) {
@@ -66,6 +66,7 @@ internal fun SetupGuide(onLocal: () -> Unit, onConnect: () -> Unit, onDismiss: (
             ) {
                 when (route) {
                     null -> {
+                        ScanServer(onScan)
                         OutlinedButton(
                             onClick = onDiscover,
                             modifier = Modifier.fillMaxWidth().testTag("setup.discover"),

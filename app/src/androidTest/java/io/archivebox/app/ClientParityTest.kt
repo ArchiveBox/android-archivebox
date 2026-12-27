@@ -106,6 +106,7 @@ class ClientParityTest {
             click("setup.$route", scroll = true); await("guide.$route"); shot("setup-$route"); click("guide.back", scroll = true)
         }
         click("setup.remote", scroll = true)
+        click("connection.advanced", scroll = true)
         fill("connection.hints", first)
         // An already-granted LAN permission starts discovery on entry. Wait for
         // its sweep to finish so this second sweep actually receives the typed hint.

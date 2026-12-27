@@ -59,6 +59,35 @@ class ArchiveRepository(context: Context) {
         _registry.value = registry
     }
 
+    // A QR code describes one destination. Keep it available offline and
+    // never add unreviewed addresses to an existing set of credentials.
+    suspend fun rememberServer(addresses: List<String>): ServerConfiguration = withContext(Dispatchers.IO) {
+        val urls = addresses.map(::normalizeServer).distinct()
+        require(urls.isNotEmpty()) { "Scan an ArchiveBox server QR code." }
+        val previous = readRegistry().servers.firstOrNull { item -> item.endpoints.any { it in urls } }
+        val additions = urls - previous?.endpoints.orEmpty().toSet()
+        if (previous != null && additions.isEmpty()) return@withContext previous
+        // Check new aliases outside the write lock. A QR code alone cannot
+        // establish that a new address should receive a saved credential.
+        var identity = previous?.collectionId
+        if (previous != null && previous.token.isNotEmpty()) {
+            identity = identity ?: api.collectionId(previous.server)
+            require(identity != null && additions.all { api.collectionId(it) == identity }) {
+                "Could not confirm that the new addresses belong to this archive."
+            }
+        }
+        writeLock.withLock {
+            val registry = readRegistry()
+            val existing = registry.servers.filter { item -> item.endpoints.any { it in urls } }
+            require(existing.size <= 1 && existing.firstOrNull() == previous) { "These addresses match different saved servers." }
+            val item = previous?.copy(collectionId = identity) ?: ServerConfiguration(name = urls.first(), server = urls.first(), token = "")
+            val saved = item.copy(addresses = (item.endpoints + urls).distinct() - item.server)
+            persistRegistry(registry.upsert(saved))
+            dismissSetup()
+            saved
+        }
+    }
+
     suspend fun saveConnection(connection: ServerConfiguration, select: Boolean = true) = withContext(Dispatchers.IO) {
         writeLock.withLock {
             val normalized = connection.copy(server = normalizeServer(connection.server), token = connection.token.trim())

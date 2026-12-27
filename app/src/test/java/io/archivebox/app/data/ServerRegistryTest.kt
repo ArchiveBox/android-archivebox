@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ServerRegistryTest {
+    @Test fun addressesSurviveSwitchingNetworksAsOneServer() {
+        val wifi = "http://10.0.2.16:5797/"
+        val other = "http://[fec0::d1b2:999e:fc84:d3d1]:5797/"
+        val saved = ServerConfiguration(name = "ArchiveBox", server = wifi, token = "", addresses = listOf(other))
+        val switched = saved.copy(server = other, addresses = listOf(wifi))
+        val stored = ServerRegistry().upsert(saved).upsert(switched).toJson()
+        val restored = ServerRegistry.fromJson(stored)
+        assertEquals(listOf(switched), restored.servers)
+        assertEquals(listOf(other, wifi), restored.active_server?.endpoints)
+        assertEquals("10.0.2.16:5797", switched.displayName)
+        assertEquals(saved.displayName, switched.displayName)
+    }
+
     @Test fun browsingSelectionDoesNotChangeSubmissionDefaults() {
         val home = ServerConfiguration(name = "Home", server = "https://home.example", token = "home-key", persona = "Personal")
         val work = ServerConfiguration(name = "Work", server = "https://work.example", token = "work-key", persona = "Work")
