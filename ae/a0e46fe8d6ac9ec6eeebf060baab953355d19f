@@ -1,0 +1,64 @@
+app/src/main/java/io/archivebox/app/ui/ArchiveBoxApp.kt
+  s_c5456db360a331::t_a93e65519fc189 440,472,480
+  s_c5456db360a331::t_cc97629bf82819 115-121,131,138,152,195-200,202,210,244-250,265,321-322,351,382,392,430-436,449-459,582,584,589,595-600,620
+  s_c5456db360a331::t_f103505ec0b215 27,590-594
+  s_c5456db360a331::t_c6d6c066f5d07a 260-263,393-394,414
+app/src/main/java/io/archivebox/app/data/ArchiveApi.kt
+  s_c5456db360a331::t_89a2179ba86c31 27-29,270-272,275-289,295-306
+  s_c5456db360a331::t_1598c454ada348 10,360-364,366-369
+  s_c5456db360a331::t_97df7a6888e42c 5,111,148-151,348-359,365,370-375
+  s_c5456db360a331::t_de9fa77e0fbd54 252-255,257,263-264,273-274,290-294,307-314
+app/src/main/java/io/archivebox/app/ui/AddScreen.kt
+  s_c5456db360a331::t_0645c900bd8ed3 3-4,7-9,11,14-16,21,23-27,30-31,33,35-36,39-40,42-45,47-58,60-100,102-214,217,225,243-265,275,277-279,287-291,295-297,299-302,304-325,330-369,371-384,386-395,397-424,426-458,461-472,475-496,498-508
+  s_c5456db360a331::t_d76910bfbd33b4 20,46,59,101,215-216,218-224,226-242,266-274,283-286,328
+  s_c5456db360a331::t_2e499f2b1c5dfe 276,326-327
+app/src/androidTest/java/io/archivebox/app/ClientParityTest.kt
+  s_c5456db360a331::t_3c03a004f8bdc6 64-65,71-82,88-93,103-104,109-112,279
+  s_c5456db360a331::t_6dcd9407a85597 20,114-130,132-134,136-138,140,142-156,160-161,163-169,171
+  s_c5456db360a331::t_073f500726fd47 30,131,135
+  s_c5456db360a331::t_dcf7e1d2acc4a1 85-87
+  s_c5456db360a331::t_4cfe708d520c19 139,141,157-159,162
+  s_5ec7e1aa914d69::t_e3b260fa6226e0 113
+app/src/main/java/io/archivebox/app/data/ArchiveRepository.kt
+  s_c5456db360a331::t_a57d645f1ec528 120-128
+README.md
+  s_c5456db360a331::t_a8e2745cfdf24b 38,44
+app/src/androidTest/java/io/archivebox/app/ArchiveBoxJourneyTest.kt
+  s_c5456db360a331::t_130f60bf35c521 286-289,318-330,350-352,362
+app/src/androidTest/java/io/archivebox/app/WidgetJourneyTest.kt
+  s_c5456db360a331::t_9ff29bf26d7212 68
+app/src/main/java/io/archivebox/app/MainActivity.kt
+  s_c5456db360a331::t_f74cba3ac8849b 27-31
+app/src/main/java/io/archivebox/app/ui/IncomingRequest.kt
+  s_c5456db360a331::t_3c69ef79cdfddd 6
+app/src/main/java/io/archivebox/app/ui/ServerBrowser.kt
+  s_c5456db360a331::t_26067eb7ebfcd1 92,114-120,124
+docs/WEBSITE.md
+  s_c5456db360a331::t_d7936cb5efdbbc 57
+scripts/capture-screenshots.sh
+  s_c5456db360a331::t_057f847de9838f 114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aea0e46fe8d6ac9ec6eeebf060baab953355d19f",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_c5456db360a331": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b9ce-cf26-7f60-b653-1f1600731497",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
