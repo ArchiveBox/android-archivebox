@@ -1,6 +1,7 @@
 package io.archivebox.app.data
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
 import android.content.res.AssetManager
 import android.net.ConnectivityManager
@@ -15,8 +16,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -324,10 +328,27 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
         bootHosts = networks.map { it.host }.toSet()
         connectivity.registerNetworkCallback(NetworkRequest.Builder()
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), changes)
+        // Leave room for Android and the WebView renderer while the boot image
+        // is decoded. The four-CPU guest also has more RAM for Chromium.
+        val memory = ActivityManager.MemoryInfo()
+        app.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        val maxCpus = if (memory.totalMem >= 6L * 1024 * 1024 * 1024 && !memory.lowMemory) 4 else 2
         val options = JSONObject().put("hosts", JSONArray(bootHosts)).put("origin", address.trimEnd('/')).put("password", password).put("fresh", fresh)
+            .put("maxCpus", maxCpus)
             .put("secret", host.secret).put("endpoint", "ws://127.0.0.1:${host.port}/")
             .put("imageSize", image.length()).put("diskSize", diskSize).put("identity", pin.getString("digest"))
+        val origin = "https://appassets.androidplatform.net"
+        val bootUrl = "$origin/index.html"
         page = WebView(app).apply {
+            // The guest CPUs share WebAssembly memory. Scope isolation to the
+            // bundled boot page so no other browsing profile is affected.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)) {
+                    WebViewCompat.setProfile(this, "guest")
+                    WebViewCompat.getProfile(this).setCrossOriginIsolatedAllowlist(setOf(origin))
+                }
+            }
+            settings.allowFileAccess = false
             settings.javaScriptEnabled = true
             addJavascriptInterface(object {
                 @JavascriptInterface fun report(json: String) {
@@ -344,8 +365,18 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
             }, "ArchiveBox")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                    if (!request.isForMainFrame || request.url.toString() != bootUrl)
+                        return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                    return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf(
+                        "Document-Isolation-Policy" to "isolate-and-require-corp",
+                        "Cross-Origin-Opener-Policy" to "same-origin",
+                        "Cross-Origin-Embedder-Policy" to "require-corp",
+                        "Cross-Origin-Resource-Policy" to "same-origin",
+                    ), app.assets.open("index.html"))
+                }
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (url != "file:///android_asset/index.html" || bridge !== host) return
+                    if (url != bootUrl || bridge !== host) return
                     // Adapt the shared WebKit message endpoint to Android's string bridge.
                     view.evaluateJavascript("""
                         window.webkit = {messageHandlers:{server:{postMessage:data=>ArchiveBox.report(JSON.stringify(data))}}};
@@ -358,7 +389,7 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                     return true
                 }
             }
-            loadUrl("file:///android_asset/index.html")
+            loadUrl(bootUrl)
         }
         return result.await()
     }
@@ -460,7 +491,9 @@ private class GuestBridge(val image: File, val disk: File, port: Int, private va
                     "collection" -> {
                         // Stream the signed template in chunks so the socket queue
                         // doesn't hold a second copy of the VM snapshot.
-                        assets.open("collection.bin").use { input ->
+                        val cpus = hello.getInt(2)
+                        android.util.Log.i("ArchiveBox", "Restoring local server (cpus=$cpus)")
+                        assets.open("collection-$cpus.bin").use { input ->
                             val chunk = ByteArray(1024 * 1024)
                             while (ws.isOpen) {
                                 val count = input.read(chunk)
