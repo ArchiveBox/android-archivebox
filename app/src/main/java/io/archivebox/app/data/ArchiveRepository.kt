@@ -66,10 +66,12 @@ class ArchiveRepository(context: Context) {
         require(urls.isNotEmpty()) { "Scan an ArchiveBox server QR code." }
         val previous = readRegistry().servers.firstOrNull { item -> item.endpoints.any { it in urls } }
         val additions = urls - previous?.endpoints.orEmpty().toSet()
-        if (previous != null && additions.isEmpty()) return@withContext previous
+        if (previous != null && additions.isEmpty() && (previous.token.isEmpty() || previous.collectionId?.length == 32)) {
+            return@withContext previous
+        }
         // Check new aliases outside the write lock. A QR code alone cannot
         // establish that a new address should receive a saved credential.
-        var identity = previous?.collectionId
+        var identity = previous?.collectionId?.takeIf { it.length == 32 }
         if (previous != null && previous.token.isNotEmpty()) {
             identity = identity ?: api.collectionId(previous.server)
             require(identity != null && additions.all { api.collectionId(it) == identity }) {

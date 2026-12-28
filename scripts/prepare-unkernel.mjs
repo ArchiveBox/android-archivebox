@@ -4,19 +4,19 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 
-const revision = '4eb47f2967ee0554a16a699af604357facb47841';
+const revision = 'bf3720afd58200cc35fc1ecb6eb9c5b5ad655971';
 const directory = 'app/build/unkernel';
 await mkdir(directory, { recursive: true });
 process.chdir(directory);
 const resources = {
   'kernel.js': '888fc457495a661468339291ae51647c09ce685986e5f749ad96308363e44ef4',
   'setup.sh': '5e8bb46ae4e16adde908bd70c16a392c371b2a196f3226a9d7ae30405f186145',
-  'server.py': '1dd97285c2ae2394bfa2d14f85ff29d43f80834fe2436e1e2e0766508d6526dc',
+  'server.py': '56e4ac38e65b1cc7cb7b8891523905f98f268ffe58431de7936c7e37acd3f78f',
   'package.json': '07ecb24ab7cb0956a9a176ffe2adc5520f5940f1604c1454bc9b5bde07f7354b',
   'package-lock.json': '8655790a1b96d24ee4439ec4aaec540835e2c774a25294c98604c9989e5b035e',
-  'core-image.json': 'c09944284b964aa43b11099c74b80d34e86ca639e3ab91224e2870bca3c2540f',
+  'core-image.json': '4c819698a17612ab8c5362416faadb15fb8c412b3647c9118ccce13ef48bcac9',
   'snapshot.mjs': '00ea08a37a61a579608a5557209d1f8dd0e0ad4440cd9dc82527b7e91af654bf',
-  'prepare.mjs': '78ac95e29f9d470d4a4b6708e7270e0346d2dabe553f93a5bb6efa9a821bea55',
+  'prepare.mjs': '243209ffb85a8c9569bb11572269be1a57c62602b25aefe42bad47b07c3811a3',
 };
 
 // A clean build needs every input from one revision. Download one archive

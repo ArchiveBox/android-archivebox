@@ -199,8 +199,13 @@ import kotlinx.coroutines.CancellationException
                     val previous = registry.servers.firstOrNull { canonical in it.endpoints }
                     val item = previous ?: ServerConfiguration(name = canonical, server = canonical, token = "")
                     val addresses = if (urls.size > 1) urls else item.endpoints
-                    val selected = item.copy(server = canonical, addresses = addresses - canonical, token = "")
-                    val candidate = repository.api.route(selected).copy(token = requestedToken)
+                    require(registry.servers.none { other -> other.id != item.id && other.endpoints.any { it in addresses } }) {
+                        "These addresses match different saved servers."
+                    }
+                    // Bind a newly entered key to the selected address first. A
+                    // faster answer from an unverified alias cannot claim it.
+                    val identity = item.collectionId?.takeIf { it.length == 32 } ?: repository.api.collectionId(canonical)
+                    val candidate = item.copy(server = canonical, addresses = addresses - canonical, token = requestedToken, collectionId = identity)
                     if (candidate.endpoints.size == 1) repository.api.discover(candidate.server)
                     repository.api.testToken(candidate)
                     server = candidate.server

@@ -134,7 +134,7 @@ internal fun lastRefreshedLabel(elapsedMs: Long?): String {
                     Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
                 val collection = listOfNotNull(
-                    data.snapshots?.let { "%,d snapshots".format(it) },
+                    data.snapshots?.let { if (it == 1L) "1 snapshot" else "%,d snapshots".format(it) },
                     data.archiveBytes?.let { Formatter.formatShortFileSize(context, it) },
                 )
                 if (collection.isNotEmpty()) Text(collection.joinToString(" · "), style = MaterialTheme.typography.bodySmall)

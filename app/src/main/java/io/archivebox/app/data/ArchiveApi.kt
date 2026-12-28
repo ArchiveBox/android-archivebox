@@ -172,42 +172,46 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         JSONObject(data)
     }
 
-    // Race read-only, unauthenticated probes, never the operation itself.
-    // The login page sets a collection-specific CSRF cookie name. Compare
-    // its suffix to avoid sending a saved key to a different archive that
-    // reused a DHCP lease. No probe cookie is stored or replayed.
+    // A health check never carries credentials. The server identifies the
+    // collection independently of the address and of the current login.
     private val probe = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
 
-    internal suspend fun collectionId(url: String): String? = suspendCancellableCoroutine { pending ->
-        val request = Request.Builder().url(normalizeServer(url) + "admin/login/").head().build()
+    private suspend fun probeServer(url: String): String? = suspendCancellableCoroutine { pending ->
+        val request = Request.Builder().url(normalizeServer(url) + "health/").head().build()
         val call = probe.newCall(request)
         pending.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = pending.resume(null)
             override fun onResponse(call: Call, response: Response) = response.use {
-                val id = it.headers("Set-Cookie").firstNotNullOfOrNull { cookie ->
-                    Regex("^archivebox_csrftoken_([a-zA-Z0-9_-]+)=").find(cookie)?.groupValues?.get(1)
-                }
-                pending.resume(id?.takeIf { response.isSuccessful })
+                val healthy = it.isSuccessful && it.header("X-ArchiveBox-Health") == "OK"
+                val id = it.header("X-ArchiveBox-Collection")?.takeIf { value -> value.matches(Regex("[a-f0-9]{32}")) }
+                // A legacy server can still be selected before login. An
+                // empty identity must never authorize another address.
+                pending.resume(if (healthy) id.orEmpty() else null)
             }
         })
     }
 
+    internal suspend fun collectionId(url: String) = probeServer(url)?.ifEmpty { null }
+
     suspend fun route(connection: ServerConfiguration): ServerConfiguration {
         val urls = connection.endpoints
-        if (urls.size == 1) return connection
+        // Older records contain a short CSRF cookie suffix, which was
+        // shared by some Docker installs. Keep those keys on the original
+        // address until the user verifies the server or adds an alias.
+        val expected = connection.collectionId?.takeIf { it.length == 32 }
+        if (expected == null && (urls.size == 1 || connection.token.isNotBlank())) return connection
         return coroutineScope {
             val answers = Channel<Pair<String, String>?>(urls.size)
             val jobs = urls.map { url ->
-                launch { answers.send(collectionId(url)?.let { url to it }) }
+                launch { answers.send(probeServer(url)?.let { url to it }) }
             }
             try {
                 repeat(urls.size) {
                     val (url, id) = answers.receive() ?: return@repeat
-                    if (connection.collectionId != null && id != connection.collectionId) return@repeat
-                    if (connection.collectionId == null && connection.token.isNotBlank() && url != connection.server) return@repeat
+                    if (expected != null && id != expected) return@repeat
                     if (connection.server.startsWith("https:") && !url.startsWith("https:")) return@repeat
-                    return@coroutineScope connection.copy(server = url, addresses = urls - url, collectionId = id)
+                    return@coroutineScope connection.copy(server = url, addresses = urls - url, collectionId = id.ifEmpty { null })
                 }
                 throw IOException("Could not reach this archive at any saved address.")
             } finally {
