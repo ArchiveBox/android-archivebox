@@ -271,7 +271,7 @@ import kotlinx.coroutines.CancellationException
                             repository.selectConnection(saved.id)
                             status = "Checking ${saved.displayName}…"
                             if (saved.endpoints.size == 1) repository.api.discover(saved.server)
-                            repository.api.testToken(saved)
+                            repository.verifySavedConnection(saved)
                             status = "Connected to ${saved.displayName}. Your saved API key is ready."
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (e: Exception) { status = null; error = e.message ?: "Couldn't switch servers." }

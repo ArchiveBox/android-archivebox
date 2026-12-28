@@ -100,6 +100,21 @@ class ArchiveRepository(context: Context) {
         }
     }
 
+    suspend fun verifySavedConnection(saved: ServerConfiguration) {
+        // A server update can add collection identity support. Check the
+        // original address with the existing key before trusting aliases.
+        if (saved.collectionId?.length == 32 || saved.endpoints.size == 1) return api.testToken(saved)
+        val identity = api.collectionId(saved.server)
+        api.testToken(saved)
+        if (identity == null) return
+        withContext(Dispatchers.IO) {
+            writeLock.withLock {
+                val registry = readRegistry()
+                if (saved in registry.servers) persistRegistry(registry.upsert(saved.copy(collectionId = identity)))
+            }
+        }
+    }
+
     suspend fun replaceRejectedKey(expected: ServerConfiguration, token: String) = withContext(Dispatchers.IO) {
         writeLock.withLock {
             val current = readRegistry()

@@ -299,6 +299,16 @@ class LocalServer(private val app: Application) : AndroidViewModel(app) {
                 // API directly instead of generating the full OpenAPI schema in WASM.
                 repository.api.testToken(connection)
                 repository.saveConnection(connection)
+                // Each release downloads a new read-only system image. Keep
+                // the previous one until the upgraded server has accepted
+                // the saved key, then reclaim its space off the UI thread.
+                // The writable collection disk is shared across releases.
+                withContext(Dispatchers.IO) {
+                    val release = Regex("""[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?-[a-f0-9]{12}\.erofs""")
+                    directory.listFiles()?.forEach { file ->
+                        if (file != image && release.matches(file.name) && file.isFile) file.delete()
+                    }
+                }
                 running = true
                 status = null
             } catch (failure: Exception) {

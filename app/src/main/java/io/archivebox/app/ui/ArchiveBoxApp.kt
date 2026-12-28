@@ -170,7 +170,7 @@ internal class NavigationState : ViewModel() {
         if (launchNavigation != 0 || screen != "Archive" || browserPath != null ||
             latestIncoming != null || saved.token.isBlank()) return@LaunchedEffect
         try {
-            repository.api.testToken(saved)
+            repository.verifySavedConnection(saved)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: io.archivebox.app.data.ApiKeyRejectedException) {
