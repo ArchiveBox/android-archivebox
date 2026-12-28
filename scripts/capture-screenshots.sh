@@ -111,7 +111,7 @@ labels = {
     'snapshot': ('Open an archived page', 'Read the preserved copy hosted on your ArchiveBox server.'),
     'add': ('Save a link', 'Send URLs and capture preferences to your server.'),
     'tags': ('Make it easy to find', 'Choose existing tags or add your own.'),
-    'share': ('Share from any app', 'Receive a real Android share intent and review the URL before saving.'),
+    'share': ('Share from any app', 'Share a link to queue it immediately, then adjust the crawl or add tags.'),
     'share-saved': ('Saved to your archive', 'Confirm the server accepted your link and its tags.'),
     'activity': ('Follow your collection', 'See server activity and archiving progress.'),
     'settings': ('Settings', 'Manage your server and reopen the setup guide.'),

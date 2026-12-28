@@ -89,9 +89,8 @@ internal enum class SnapshotTransferMenu(val menuID: String) {
 // Keep one renderer across native tabs, scoped to the active connection and
 // Activity. Recreating it on every visit repeats Chromium startup and discards
 // unfinished search input even when all of the page's assets are HTTP-cached.
-internal class ServerBrowserState {
+internal class ServerBrowserState(val session: MutableState<BrowserSession?> = mutableStateOf(null)) {
     val browser = mutableStateOf<WebView?>(null)
-    val session = mutableStateOf<BrowserSession?>(null)
     val error = mutableStateOf<String?>(null)
     val ready = mutableStateOf(false)
     val progress = mutableIntStateOf(0)
@@ -112,11 +111,17 @@ internal class ServerBrowserState {
         view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
+    fun releaseView() {
+        browser.value?.apply { stopLoading(); destroy() }
+        browser.value = null
+        ready.value = false
+        canBack.value = false
+    }
+
     fun close() {
         // Do not initialize the WebView provider just to dispose an unused state.
         if (browser.value == null && session.value == null) return
-        browser.value?.apply { stopLoading(); destroy() }
-        browser.value = null
+        releaseView()
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
     }

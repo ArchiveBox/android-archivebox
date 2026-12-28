@@ -54,7 +54,7 @@ Each manifest uses this shape; values below describe the fields and are not a us
       "id": "share",
       "file": "share.png",
       "title": "Share a link",
-      "description": "Review a shared URL and add tags before saving.",
+      "description": "Share a link to queue it immediately, then adjust the crawl or add tags.",
       "width": 1080,
       "height": 2400,
       "sha256": "SHA-256 digest of the actual PNG bytes"

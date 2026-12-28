@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import io.archivebox.app.R
@@ -80,8 +81,6 @@ internal class NavigationState : ViewModel() {
 @Composable fun ArchiveBoxApp(repository: ArchiveRepository, incoming: IncomingRequest?, onConsumed: () -> Unit, onFinishShare: () -> Unit) {
     val registry by repository.registry.collectAsStateWithLifecycle()
     val connection = registry.active_server?.takeIf { it.token.isNotBlank() }
-    val browserState = remember(connection?.id, connection?.server, connection?.token) { ServerBrowserState() }
-    DisposableEffect(browserState) { onDispose { browserState.close() } }
     val setupDismissed by repository.setupDismissed.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf("Archive") }
@@ -113,6 +112,13 @@ internal class NavigationState : ViewModel() {
     var discoverOnOpen by rememberSaveable { mutableStateOf(false) }
     var browserPath by rememberSaveable { mutableStateOf<String?>(null) }
     var browserTitle by rememberSaveable { mutableStateOf("") }
+    // A share can target another saved server. Open its page in the usual
+    // browser without changing the server selected for the rest of the app.
+    var browserServerId by rememberSaveable { mutableStateOf<String?>(null) }
+    val browserConnection = if (browserPath == null || browserServerId == null) connection
+        else registry.servers.firstOrNull { it.id == browserServerId && it.token.isNotBlank() }
+    val browserState = remember(browserConnection?.id, browserConnection?.server, browserConnection?.token) { ServerBrowserState() }
+    DisposableEffect(browserState) { onDispose { browserState.close() } }
     var transferMenu by rememberSaveable { mutableStateOf<SnapshotTransferMenu?>(null) }
     var focusViewSearch by remember(connection?.id) { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var searchText by rememberSaveable(connection?.id) { mutableStateOf("") }
@@ -122,13 +128,14 @@ internal class NavigationState : ViewModel() {
     LaunchedEffect(connection?.id) {
         if (previousServerId == connection?.id) return@LaunchedEffect
         previousServerId = connection?.id
+        browserServerId = null
         browserPath = null
         transferMenu = null
     }
     val navigation: NavigationState = viewModel()
     var shareRequest by navigation.shareRequest
     var connectionRequest by navigation.connectionRequest
-    var preventShareDismiss by remember { mutableStateOf(false) }
+    var addPath by remember(connection?.id) { mutableStateOf("add/") }
     var routeError by remember { mutableStateOf<String?>(null) }
     var recovery by remember { mutableStateOf<ServerConfiguration?>(null) }
     var settingsDraftVersion by rememberSaveable { mutableIntStateOf(0) }
@@ -142,7 +149,7 @@ internal class NavigationState : ViewModel() {
         noteUserNavigation()
         if (destination == "Search") searchPath = searchEditorPath(searchText)
         screen = destination
-        if (closeBrowser) { browserPath = null; transferMenu = null }
+        if (closeBrowser) { browserPath = null; browserServerId = null; transferMenu = null }
     }
     // Keep the dialog's coroutine alive through the same connection's key
     // replacement, but never leave it attached to a different server.
@@ -185,8 +192,14 @@ internal class NavigationState : ViewModel() {
         noteUserNavigation()
         repository.dismissSetup()
         when (incoming.action) {
-            "add" -> { shareRequest = incoming; screen = "Add" }
+            "add" -> if (incoming.externalShare) {
+                shareRequest = incoming
+            } else {
+                addPath = if (incoming.text.isBlank()) "add/" else "add/?url=" + Uri.encode(incoming.text)
+                navigateTo("Add", closeBrowser = true)
+            }
             "search" -> {
+                browserServerId = null
                 searchText = incoming.text
                 searchPath = if (searchText.isBlank()) searchEditorPath("") else archiveSearchPath(searchText)
                 browserPath = null
@@ -194,6 +207,7 @@ internal class NavigationState : ViewModel() {
             }
             "connect" -> { connectionRequest = incoming; screen = "Settings" }
             "snapshot" -> {
+                browserServerId = null
                 val c = connection
                 if (c == null) { routeError = "Connect to your server before opening an archived page."; screen = "Settings" }
                 else if (incoming.server != null && runCatching { normalizeServer(incoming.server) }.getOrNull() !in c.endpoints) {
@@ -227,8 +241,13 @@ internal class NavigationState : ViewModel() {
         val home = screen == "Archive" && browserPath == null
         val phoneHome = !wide && home
         val tabletHome = wide && home
-        val showBrowser = connection != null && (browserPath != null || screen == "Search" || screen == "Activity")
-        val tabletBrowser = wide && showBrowser
+        val showBrowser = browserConnection != null && (browserPath != null || screen == "Search" || screen == "Activity")
+        val showAdd = connection != null && browserPath == null && screen == "Add"
+        val tabletBrowser = wide && (showBrowser || showAdd)
+        // The Add form must not navigate the retained Search document away
+        // from an unfinished query. Both pages use the same signed-in session.
+        val addState = remember(browserState) { ServerBrowserState(browserState.session) }
+        val visibleBrowser = if (showAdd) addState else browserState
         val compactActions = maxWidth / LocalDensity.current.fontScale < 880.dp
         val menuState = rememberLazyListState()
         LaunchedEffect(phoneHome, connection?.id) {
@@ -238,8 +257,12 @@ internal class NavigationState : ViewModel() {
             }
         }
         val savedServers = registry.servers
-        val progress = rememberHomeProgress(repository, connection, home)
+        // Don't compete with the initial share POST by warming up Search
+        // and authenticating the Home status card behind the sheet.
+        val sharing = incoming?.externalShare == true || shareRequest != null
+        val progress = rememberHomeProgress(repository, connection, home && !sharing)
         fun selectTab(destination: String) {
+            if (destination == "Add") addPath = "add/"
             if (destination != "Search" || connection == null) {
                 navigateTo(destination, closeBrowser = true)
                 return
@@ -295,8 +318,8 @@ internal class NavigationState : ViewModel() {
                     tabs.forEach { (name, icon) -> NavigationRailItem(selected = screen == name, onClick = { selectTab(name) }, icon = { Icon(icon, name) }, label = { Text(name) }, modifier = Modifier.testTag("tab.$name")) }
                     if (tabletBrowser && screen != "Activity" && browserState.session.value != null) {
                         HorizontalDivider(Modifier.width(40.dp).padding(vertical = 8.dp))
-                        IconButton(onClick = browserState::reload) { Icon(Icons.Outlined.Refresh, "Reload") }
-                        IconButton(onClick = browserState::openInBrowser) { Icon(Icons.Outlined.OpenInNew, "Open in browser") }
+                        IconButton(onClick = visibleBrowser::reload) { Icon(Icons.Outlined.Refresh, "Reload") }
+                        IconButton(onClick = visibleBrowser::openInBrowser) { Icon(Icons.Outlined.OpenInNew, "Open in browser") }
                     }
                 }
             }
@@ -325,7 +348,7 @@ internal class NavigationState : ViewModel() {
                         } else if (!wide) BrandMark(Modifier.padding(start = 16.dp, end = 8.dp)) },
                         actions = {
                             if (tabletHome) {
-                                Button(onClick = { navigateTo("Add") }, modifier = Modifier.testTag("home.add")) {
+                                Button(onClick = { selectTab("Add") }, modifier = Modifier.testTag("home.add")) {
                                     Icon(Icons.Outlined.Add, null)
                                     Text("Add URLs")
                                 }
@@ -356,7 +379,7 @@ internal class NavigationState : ViewModel() {
                         })
                 },
                 bottomBar = {
-                    if (phoneHome) HomeActions(openSearch) { navigateTo("Add") }
+                    if (phoneHome) HomeActions(openSearch) { selectTab("Add") }
                     // Keep 48dp touch targets and system navigation insets while
                     // omitting the extra label row; icons retain spoken names.
                     else if (!wide && screen != "Activity") NavigationBar(
@@ -366,9 +389,9 @@ internal class NavigationState : ViewModel() {
                 }
             ) { padding ->
                 Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
-                    val c = connection
-                    LaunchedEffect(c?.id, phoneHome) {
-                        if (c != null && phoneHome && browserState.path == null) {
+                    val c = browserConnection
+                    LaunchedEffect(c?.id, phoneHome, sharing) {
+                        if (c != null && phoneHome && !sharing && browserState.path == null) {
                             // Let Home paint before preparing Search. Loading its
                             // small server-owned document here keeps authentication,
                             // parsing and script initialization off the first tap.
@@ -388,7 +411,7 @@ internal class NavigationState : ViewModel() {
                         // Home already checks connectivity. Do not start another
                         // login while offline or before that connection is ready.
                         ServerBrowser(repository, c!!, path, browserState, visible = showBrowser, showActions = !wide,
-                            prepare = phoneHome && progress.data != null && !progress.offline && !progress.unavailable,
+                            prepare = phoneHome && !sharing && progress.data != null && !progress.offline && !progress.unavailable,
                             activity = browserState.activity, transferMenu = if (browserPath != null) transferMenu else null,
                             focusSearch = if (showBrowser) focusViewSearch else null,
                             onSearchPage = if (!showBrowser || screen == "Activity" && browserPath == null) null else { page, query ->
@@ -404,13 +427,17 @@ internal class NavigationState : ViewModel() {
                         screen == "Settings" -> key(settingsDraftVersion) {
                             ConnectionSettings(repository, connectionRequest, onRequestConsumed = { connectionRequest = null }, onGuide = { showGuide = true }, discoverOnOpen = discoverOnOpen, onDiscoveryStarted = { discoverOnOpen = false })
                         }
-                        // The sheet owns its editor while sharing. Composing the Add tab
-                        // underneath doubles layout work and tag/persona API requests.
-                        screen == "Add" -> if (shareRequest == null) AddScreen(repository, c, "", onConnect = { navigateTo("Settings") })
+                        showAdd -> {
+                            DisposableEffect(addState) {
+                                onDispose { addState.releaseView() }
+                            }
+                            ServerBrowser(repository, connection, addPath, addState, showActions = !wide)
+                        }
+                        screen == "Add" -> ConnectPrompt { navigateTo("Settings") }
                         screen == "Search" -> ConnectPrompt { navigateTo("Settings") }
                         screen == "Activity" -> ConnectPrompt { navigateTo("Settings") }
                         else -> HomeScreen(c, savedServers,
-                            phoneHome = phoneHome, progress = progress, listState = menuState, onSwitch = switchServer,
+                            phoneHome = phoneHome, progress = progress.takeUnless { sharing }, listState = menuState, onSwitch = switchServer,
                             onActivity = { navigateTo("Activity") }, onConnect = { navigateTo("Settings") },
                             onRoute = { noteUserNavigation(); transferMenu = null; browserTitle = it.name; browserPath = it.path })
                     }
@@ -419,11 +446,17 @@ internal class NavigationState : ViewModel() {
         }
     }
     shareRequest?.let { request ->
-        ModalBottomSheet(onDismissRequest = { if (!preventShareDismiss) { shareRequest = null; if (request.externalShare) onFinishShare() } }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !preventShareDismiss })) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).testTag("share.sheet")) {
-                Text("Save to ArchiveBox", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                AddScreen(repository, registry.default_servers.firstOrNull(), request.text, onConnect = { shareRequest = null; navigateTo("Settings") }, onDone = { preventShareDismiss = false; shareRequest = null; if (request.externalShare) onFinishShare() }, requestId = request.nonce, onPreventDismiss = { preventShareDismiss = it })
-            }
+        key(request.nonce) {
+            ShareSheet(repository, registry, request,
+                onOpen = { destination, route ->
+                    shareRequest = null
+                    navigateTo("Archive", closeBrowser = true)
+                    browserServerId = destination.id
+                    browserTitle = route.name
+                    browserPath = route.path
+                },
+                onConnect = { shareRequest = null; navigateTo("Settings", closeBrowser = true) },
+                onDismiss = { shareRequest = null; onFinishShare() })
         }
     }
     routeError?.let { error -> AlertDialog(onDismissRequest = { routeError = null }, title = { Text("Couldn't open link") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { routeError = null }) { Text("OK") } }) }
@@ -436,7 +469,7 @@ internal class NavigationState : ViewModel() {
 }
 
 @Composable private fun HomeScreen(
-    connection: ServerConfiguration?, servers: List<ServerConfiguration>, phoneHome: Boolean, progress: HomeProgressState,
+    connection: ServerConfiguration?, servers: List<ServerConfiguration>, phoneHome: Boolean, progress: HomeProgressState?,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onSwitch: (ServerConfiguration) -> Unit,
     onActivity: () -> Unit, onConnect: () -> Unit, onRoute: (ServerRoute) -> Unit,
@@ -444,7 +477,7 @@ internal class NavigationState : ViewModel() {
     val context = LocalContext.current
     val padding = if (phoneHome) PaddingValues(20.dp) else PaddingValues(horizontal = 16.dp, vertical = 4.dp)
     LazyColumn(Modifier.fillMaxSize().testTag("home"), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
+        if (progress != null) item {
             if (connection == null) {
                 Surface(onClick = onConnect, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     ListItem(
@@ -546,14 +579,25 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
     }
 }
 
-@Composable private fun ServerSwitcher(
+@Composable internal fun ServerSwitcher(
     connection: ServerConfiguration?, servers: List<ServerConfiguration>, onSwitch: (ServerConfiguration) -> Unit,
-    compact: Boolean = false,
+    compact: Boolean = false, share: Boolean = false, enabled: Boolean = true,
 ) {
     var switching by remember { mutableStateOf(false) }
     Box {
         val label = connection?.displayName ?: "Choose server"
-        if (compact) TextButton(onClick = { switching = true }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.widthIn(max = 136.dp).testTag("sidebar.serverSwitcher")) {
+        if (share) {
+            val focus = LocalFocusManager.current
+            Row(Modifier.testTag("share.serverSwitcher").clickable(enabled) {
+                focus.clearFocus()
+                switching = true
+            }.heightIn(min = 32.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(connection?.shortest ?: label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Outlined.ArrowDropDown, "Switch server", Modifier.size(18.dp))
+            }
+        } else if (compact) TextButton(onClick = { switching = true }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.widthIn(max = 136.dp).testTag("sidebar.serverSwitcher")) {
             Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Outlined.ArrowDropDown, "Switch server", modifier = Modifier.size(18.dp))
         } else OutlinedButton(onClick = { switching = true }, modifier = Modifier.fillMaxWidth().testTag("sidebar.serverSwitcher")) {
@@ -573,7 +617,7 @@ internal fun archiveSearchPath(query: String): String = Uri.Builder().path("admi
                 },
                 leadingIcon = { Icon(if (server.id == connection?.id) Icons.Outlined.CheckCircle else Icons.Outlined.Dns, null) },
                 onClick = { switching = false; if (server.id != connection?.id) onSwitch(server) },
-                modifier = Modifier.testTag("sidebar.switchServer.${server.id}")
+                modifier = Modifier.testTag(if (share) "share.switchServer.${server.id}" else "sidebar.switchServer.${server.id}")
             ) }
         }
     }

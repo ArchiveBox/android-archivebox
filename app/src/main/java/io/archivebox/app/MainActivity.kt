@@ -24,7 +24,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (!launchState.initialized) {
-            launchState.incoming.value = IncomingRequest.from(intent)
+            // Rotation retains the ViewModel. After process death the launch
+            // intent may already have created a crawl, so never replay that POST.
+            launchState.incoming.value = IncomingRequest.from(intent)?.takeUnless {
+                savedInstanceState != null && it.externalShare
+            }
             launchState.initialized = true
         }
         val repository = ArchiveRepository(applicationContext)

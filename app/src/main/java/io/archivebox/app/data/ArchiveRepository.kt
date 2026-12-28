@@ -117,6 +117,15 @@ class ArchiveRepository(context: Context) {
         }
     }
 
+    suspend fun selectDefaultServer(server: ServerConfiguration) = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            // A share changes the next share destination, not the server being browsed.
+            val current = readRegistry()
+            check(server in current.servers && server.token.isNotBlank()) { "The saved connection changed. Choose a server again." }
+            persistRegistry(current.copy(default_server_ids = listOf(server.id)))
+        }
+    }
+
     suspend fun removeConnection(id: String) = withContext(Dispatchers.IO) {
         writeLock.withLock {
             persistRegistry(readRegistry().remove(id))

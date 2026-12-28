@@ -2,10 +2,12 @@ package io.archivebox.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
@@ -22,7 +24,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class SubmissionReceipt(val server_id: String, val crawl_id: String, val queued_urls: List<String>)
+data class SubmissionReceipt(
+    val server_id: String, val crawl_id: String, val queued_urls: List<String>, val snapshot_id: String?,
+)
 data class ServerPersona(val id: String, val name: String)
 data class BrowserSession(val admin_url: String, val cookie: Cookie) {
     data class Cookie(val name: String, val value: String, val expires: Double, val secure: Boolean)
@@ -104,6 +108,7 @@ fun supportsPasswordSignIn(server: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 class ArchiveApi(timeoutSeconds: Long = 20) {
+    private class CrawlNotFound : IllegalStateException("This crawl no longer exists.")
     private val client = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         // A server can close an idle socket before OkHttp's 10s health-check window.
@@ -139,6 +144,10 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
                             if (sessionCookie != null) when (response.code) {
                                 401, 403 -> throw HomeProgressSessionRejected()
                                 in 300..399, 404 -> throw HomeProgressUnavailable()
+                            }
+                            if (response.code == 404 && path.startsWith("api/v1/crawls/crawl/") &&
+                                response.peekBody(1024).string().contains("DoesNotExist: Crawl matching query does not exist.")) {
+                                throw CrawlNotFound()
                             }
                             check(response.isSuccessful) {
                                 when (response.code) {
@@ -240,20 +249,69 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         }
     }
 
-    suspend fun submit(connection: ServerConfiguration, urls: List<String>): SubmissionReceipt {
+    suspend fun submit(
+        connection: ServerConfiguration, urls: List<String>, depth: Int = 0,
+        tags: List<String> = emptyList(), onlyNew: Boolean? = null,
+    ): SubmissionReceipt {
         require(urls.isNotEmpty() && urls.all { extractUrls(it) == listOf(it) }) { "Add at least one HTTP or HTTPS URL." }
+        require(depth in 0..4)
         // The first add creates Default. Keep checking explicit choices so a deleted
         // login profile isn't silently recreated without its browser data.
         val persona = connection.persona ?: "Default"
         require(persona == "Default" || personas(connection).any { it.name == persona }) { "The selected persona is unavailable. Choose one in Add URLs." }
         val result = request(route(connection).server, "api/v1/cli/add", connection.token,
-            JSONObject().put("urls", JSONArray(urls)).put("persona", persona).put("depth", 0))
+            JSONObject().put("urls", JSONArray(urls)).put("persona", persona).put("depth", depth)
+                .put("tag", normalizeTags(tags).joinToString(",")).apply { onlyNew?.let { put("only_new", it) } })
         require(result.optBoolean("success") && (result.optJSONArray("errors")?.length() ?: 0) == 0) { "Server did not confirm submission. Check your archive before trying again." }
         val receipt = result.getJSONObject("result")
         val id = receipt.getString("crawl_id")
         val queued = receipt.getJSONArray("queued_urls").strings()
         require(validId(id) && queued.containsAll(urls)) { "Server did not confirm the queued URLs." }
-        return SubmissionReceipt(connection.id, id, queued)
+        // Subsequent metadata requests must only use URLs the user shared.
+        val snapshotId = receipt.optJSONArray("snapshot_ids")?.optString(0)?.takeIf(::validId)
+        return SubmissionReceipt(connection.id, id, urls, snapshotId)
+    }
+
+    suspend fun firstSnapshotId(connection: ServerConfiguration, receipt: SubmissionReceipt): String? {
+        require(receipt.server_id == connection.id && validId(receipt.crawl_id))
+        // A deeper crawl can also contain linked pages. Only offer the
+        // original link from this share, never an older capture of the URL.
+        val url = receipt.queued_urls.first()
+        val result = request(route(connection).server, "api/v1/core/snapshots", connection.token,
+            query = mapOf("crawl_id" to receipt.crawl_id, "url" to url, "limit" to "1"))
+        val snapshot = result.getJSONArray("items").objects().firstOrNull() ?: return null
+        val id = snapshot.getString("id")
+        require(validId(id) && snapshot.getString("crawl_id") == receipt.crawl_id && snapshot.getString("url") == url) {
+            "Server did not confirm this capture."
+        }
+        return id
+    }
+
+    suspend fun submitAgentTask(connection: ServerConfiguration, receipt: SubmissionReceipt, url: String, task: String): String {
+        require(receipt.server_id == connection.id && validId(receipt.crawl_id) && url in receipt.queued_urls)
+        val prompt = task.trim()
+        require(prompt.codePointCount(0, prompt.length) in 1..8000) { "Enter a task of 1–8000 characters." }
+        val server = route(connection).server
+        // The runner skips initial URL expansion once any snapshot exists.
+        // Resolve every shared URL before sending a task so an early metadata
+        // POST cannot leave the rest of a multi-link share uncaptured. The
+        // endpoint is idempotent and also resolves ONLY_NEW matches.
+        val ids = receipt.queued_urls.associateWith { sharedUrl ->
+            val snapshot = request(server, "api/v1/core/snapshots", connection.token,
+                JSONObject().put("url", sharedUrl).put("crawl_id", receipt.crawl_id))
+            val id = snapshot.getString("id")
+            require(validId(id) && snapshot.getString("url") == sharedUrl) { "Server did not confirm this capture." }
+            id
+        }
+        val id = ids.getValue(url)
+        val result = request(server, "api/v1/agent/tasks/", connection.token,
+            JSONObject().put("snapshot_id", id).put("task", prompt))
+        val session = result.getString("session_id")
+        // Open the session on the authenticated admin origin, never a host
+        // supplied in a task response (API and admin hosts can differ).
+        require(result.getString("snapshot_id").replace("-", "") == id.replace("-", "") &&
+            session.matches(Regex("ses_[A-Za-z0-9]+"))) { "Invalid AI task response from server." }
+        return "admin/agent/?session=$session"
     }
 
     suspend fun updateTags(connection: ServerConfiguration, receipt: SubmissionReceipt, tags: List<String>) {
@@ -287,8 +345,34 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
 
     suspend fun removeSubmission(connection: ServerConfiguration, receipt: SubmissionReceipt) {
         require(receipt.server_id == connection.id && validId(receipt.crawl_id))
-        val result = request(route(connection).server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token, method = "DELETE")
-        require(result.optBoolean("success") && result.getString("crawl_id") == receipt.crawl_id) { "Server did not confirm removal." }
+        val server = route(connection).server
+        val path = "api/v1/crawls/crawl/${receipt.crawl_id}"
+        try {
+            val result = request(server, path, connection.token, method = "DELETE")
+            require(result.optBoolean("success") && result.getString("crawl_id") == receipt.crawl_id) { "Server did not confirm removal." }
+        } catch (_: CrawlNotFound) {
+            // A prior Undo can already have removed this exact crawl.
+        } catch (failure: IOException) {
+            // DELETE marks active snapshots as deleting, then waits for the
+            // runner to stop writing files. If the response was lost, observe
+            // that transition without ever issuing another DELETE.
+            val query = mapOf("crawl_id" to receipt.crawl_id, "limit" to "100")
+            // A stalled runner must not hold the sheet open indefinitely.
+            withTimeoutOrNull(client.callTimeoutMillis.toLong()) {
+                do {
+                    val page = request(server, "api/v1/core/snapshots", connection.token, query = query)
+                    val deleting = page.getJSONArray("items").objects().any {
+                        it.getString("crawl_id") == receipt.crawl_id && it.getString("status") == "deleting"
+                    }
+                    if (deleting) delay(1_000)
+                } while (deleting)
+            } ?: error("Removal is still pending on the server.")
+            // A sealed crawl or an empty snapshot list alone is not proof
+            // of deletion. Require the server's specific missing-crawl response.
+            try { request(server, path, connection.token) }
+            catch (_: CrawlNotFound) { return }
+            throw failure
+        }
     }
 
     suspend fun signIn(server: String, username: String, password: String): String {

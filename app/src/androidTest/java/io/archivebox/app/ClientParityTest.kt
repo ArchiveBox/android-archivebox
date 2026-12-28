@@ -17,6 +17,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import io.archivebox.app.data.ArchiveRepository
+import io.archivebox.app.data.ServerConfiguration
 import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.*
 import org.junit.Rule
@@ -26,6 +27,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Uses real connection forms, encrypted preferences, discovery and authenticated server pages. */
@@ -59,23 +61,36 @@ class ClientParityTest {
         UiDevice.getInstance(instrumentation).wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 5_000)?.click()
         await("connection.status")
         click("tab.Add")
+        await("browser.ready")
+        onWebView().check(webMatches(Atoms.script("return location.pathname;", Atoms.castOrDie(String::class.java)), equalTo("/add/")))
         val url = "https://cowpig.github.io/about/?android-share=${System.currentTimeMillis()}"
         context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
             .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         await("share.sheet")
-        // Two editors also double persona/tag requests and layout work behind
-        // the sheet. Exercise sharing while the Add tab is already open.
-        compose.onAllNodesWithTag("add.urls").assertCountEquals(1)
-        node("add.urls").assertTextContains(url, substring = true)
-        fill("add.tags", "android-share, research")
-        click("add.tagsConfirm")
-        shot("share")
-        click("add.save", scroll = true)
         await("share.accepted")
+        // Sharing from the Add tab must leave only the sheet's tag editor.
+        compose.onAllNodesWithTag("add.tags").assertCountEquals(1)
+        node("share.url").assertTextContains(url, substring = true)
+        node("add.save").assertDoesNotExist()
+        shot("share")
+        fill("add.tags", "android-share ")
+        node("tag.android-share").assertExists()
+        node("share.saveTags").assertDoesNotExist()
+        node("share.done").assertDoesNotExist()
+        node("add.tags").performScrollTo().performTextInput("research")
+        node("add.tags").performImeAction()
+        node("tag.research").assertExists()
         await("share.tagsSaved")
         shot("share-saved")
-        // Acceptance queues a crawl; the real worker creates its snapshot later.
-        // Wait for that durable result, not just the successful submission toast.
+        // The crawl can be accepted before the worker creates its snapshot.
+        // As soon as the icon appears, that exact snapshot must already exist.
+        await("share.view")
+        node("share.view").assertContentDescriptionEquals("View in archive").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("share.sheet").fetchSemanticsNodes().isEmpty() }
+        await("browser.ready")
+        node("share.sheet").assertDoesNotExist()
+        node("tab.Archive").assertIsDisplayed()
+        var detailPath: String? = null
         compose.waitUntil(30_000) {
             val request = URL("${server.trimEnd('/')}/api/v1/core/snapshots?search=${URLEncoder.encode(url, "UTF-8")}").openConnection() as HttpURLConnection
             request.setRequestProperty("Authorization", "Bearer $token")
@@ -85,13 +100,75 @@ class ClientParityTest {
                 assertEquals(200, request.responseCode)
                 val items = JSONObject(request.inputStream.bufferedReader().use { it.readText() }).getJSONArray("items")
                 val saved = (0 until items.length()).map(items::getJSONObject).singleOrNull { it.getString("url") == url }
+                // The server redirects /snapshot/<id> to the canonical archive path.
+                detailPath = saved?.let { "/" + it.getString("archive_path") }
                 val tags = saved?.getJSONArray("tags")
                 tags != null && (0 until tags.length()).map(tags::getString).toSet() == setOf("android-share", "research")
             } finally { request.disconnect() }
         }
-        click("share.done", scroll = true)
-        compose.onNodeWithTag("share.sheet").assertDoesNotExist()
+        onWebView().check(webMatches(Atoms.script("return location.pathname;", Atoms.castOrDie(String::class.java)),
+            equalTo(requireNotNull(detailPath))))
+        UiDevice.getInstance(instrumentation).pressBack()
+        await("home")
     }
+    @Test fun shareSwitchesServersAndUndoesOnlyTheSelectedSubmission() {
+        val args = InstrumentationRegistry.getArguments()
+        val repository = ArchiveRepository(context)
+        fun connect(server: String, token: String): ServerConfiguration {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("archivebox").authority("connect")
+                .appendQueryParameter("server", server).appendQueryParameter("token", token).build())
+                .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("connection.url") and hasText(server)).fetchSemanticsNodes().isNotEmpty() }
+            click("connection.save", scroll = true)
+            UiDevice.getInstance(instrumentation).wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 5_000)?.click()
+            compose.waitUntil(10_000) { repository.registry.value.active_server?.server == server }
+            return requireNotNull(repository.registry.value.active_server)
+        }
+        val first = connect(requireNotNull(args.getString("serverUrl")), requireNotNull(args.getString("apiToken")))
+        val second = connect(requireNotNull(args.getString("secondServerUrl")), requireNotNull(args.getString("secondApiToken")))
+        val url = "https://cowpig.github.io/about/?android-share=${System.currentTimeMillis()}"
+        fun submissions(server: ServerConfiguration): List<String> {
+            val request = URL(server.server.trimEnd('/') + "/api/v1/crawls/crawls").openConnection() as HttpURLConnection
+            request.setRequestProperty("Authorization", "Bearer ${server.token}")
+            try {
+                assertEquals(200, request.responseCode)
+                val items = JSONArray(request.inputStream.bufferedReader().use { it.readText() })
+                return (0 until items.length()).map(items::getJSONObject).filter { it.getString("urls") == url }.map { it.getString("id") }
+            } finally { request.disconnect() }
+        }
+        fun select(server: ServerConfiguration, expectTagSave: Boolean = false) {
+            click("share.serverSwitcher", scroll = true)
+            if (expectTagSave) await("share.tagsSaved")
+            click("share.switchServer.${server.id}")
+            compose.waitUntil(10_000) { repository.registry.value.default_server_ids == listOf(server.id) }
+            await("share.accepted")
+            assertEquals(second.id, repository.registry.value.active_server_id)
+        }
+        fun undo() {
+            click("share.undo", scroll = true)
+            compose.onNodeWithText("Remove from server").performClick()
+            await("share.undone")
+            node("share.view").assertDoesNotExist()
+        }
+        context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        await("share.accepted")
+        val original = submissions(second).single()
+        node("add.tags").performScrollTo().performClick().performTextInput("reference")
+        select(first, expectTagSave = true)
+        node("tag.reference").assertDoesNotExist()
+        val other = submissions(first).single()
+        select(second)
+        node("tag.reference").assertExists()
+        assertEquals(listOf(original), submissions(second))
+        undo()
+        assertTrue(submissions(second).isEmpty())
+        assertEquals(listOf(other), submissions(first))
+        select(first)
+        undo()
+        assertTrue(submissions(first).isEmpty())
+    }
+
     @Test fun setupRememberedSwitchingAndEmbeddedSearch() {
         val args = InstrumentationRegistry.getArguments()
         val first = requireNotNull(args.getString("serverUrl"))
@@ -199,7 +276,7 @@ class ClientParityTest {
         val query = "title:ArchiveBox"
         enterServerSearch(query)
         UiDevice.getInstance(instrumentation).pressBack()
-        click("tab.Add"); await("add.urls")
+        click("tab.Add"); await("browser.ready")
         instrumentation.runOnMainSync {
             assertTrue("Native tabs must keep the browser attached to avoid rebuilding its rendering surface", retained.isAttachedToWindow)
             assertFalse("The retained browser must not cover the native screen", retained.isShown)

@@ -65,6 +65,6 @@ class WidgetJourneyTest {
         assertTrue("Widget Search action must open native Search Archive", device.wait(Until.hasObject(By.text("Search Archive")), 5_000))
         device.pressHome()
         requireNotNull(device.wait(Until.findObject(By.res("io.archivebox.app", "widget_add")), 5_000)).click()
-        assertTrue("Widget Save action must open the real save sheet", device.wait(Until.hasObject(By.text("Save to ArchiveBox")), 5_000))
+        assertTrue("Widget Add must open the Add tab", device.wait(Until.hasObject(By.text("Add URLs")), 5_000))
     }
 }

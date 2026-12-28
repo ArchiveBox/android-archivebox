@@ -283,14 +283,11 @@ class ArchiveBoxJourneyTest {
         shot("snapshot")
 
         click("tab.Add")
-        fill("add.urls", "https://cowpig.github.io/about/")
+        await("browser.ready")
+        onWebView().check(webMatches(currentPath, equalTo("/add/")))
+        onWebView().withElement(findElement(Locator.CSS_SELECTOR, "textarea[name=url]"))
+            .check(webMatches(Atoms.script("function(field) { return field.value; }", Atoms.castOrDie(String::class.java)), equalTo("")))
         shot("add")
-        fill("add.tags", "ref")
-        click("suggestedTag.reference", scroll = true)
-        node("tag.reference").assertExists()
-        fill("add.tags", "research")
-        click("add.tagsConfirm")
-        shot("tags")
 
         val sharedUrl = "https://cowpig.github.io/about/?archivebox-android-test=${System.currentTimeMillis()}"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -317,13 +314,20 @@ class ArchiveBoxJourneyTest {
             fail("Share intent did not display its URL: resumedAction=$action data=$data textMatches=$textMatches")
         }
         node("share.sheet").assertExists()
-        node("add.urls").assertTextContains(sharedUrl, substring = true)
-        fill("add.tags", "android-share, research")
-        click("add.tagsConfirm")
-        node("add.save").performScrollTo().assertIsDisplayed()
-        shot("share")
-        click("add.save", scroll = true)
         await("share.accepted")
+        node("share.url").assertTextContains(sharedUrl, substring = true)
+        node("add.save").assertDoesNotExist()
+        shot("share")
+        fill("add.tags", "ref")
+        click("suggestedTag.reference", scroll = true)
+        node("tag.reference").assertExists()
+        node("tag.ref").assertDoesNotExist()
+        await("share.tagsSaved")
+        shot("tags")
+        click("tag.reference", scroll = true)
+        fill("add.tags", "android-share, research")
+        node("add.tags").performImeAction()
+        await("share.tagsSaved")
         device.setOrientationLeft()
         await("share.accepted")
         node("share.accepted").assertExists()
@@ -343,8 +347,9 @@ class ArchiveBoxJourneyTest {
         // The server can expose the tags before the app finishes saving its local tag history.
         await("share.tagsSaved")
         click("tag.research", scroll = true)
-        fill("add.tags", "verified")
-        click("share.saveTags", scroll = true)
+        node("add.tags").performScrollTo().performClick().performTextInput("verified")
+        node("share.url").performScrollTo().performTouchInput { click() }
+        node("tag.verified").assertExists()
         await("share.tagsSaved")
         val updated = snapshots(sharedUrl).single { it.getString("url") == sharedUrl }
         assertEquals(setOf("android-share", "verified"), updated.getJSONArray("tags").let { tags ->
@@ -354,7 +359,7 @@ class ArchiveBoxJourneyTest {
         compose.onNodeWithText("Remove from server").performClick()
         await("share.undone")
         compose.waitUntil(30_000) { snapshots(sharedUrl).none { it.getString("url") == sharedUrl } }
-        click("share.done", scroll = true)
+        device.pressBack()
         // A completed external share may finish its Activity. Relaunch through the launcher.
         instrumentation.targetContext.startActivity(requireNotNull(instrumentation.targetContext.packageManager
             .getLaunchIntentForPackage("io.archivebox.app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

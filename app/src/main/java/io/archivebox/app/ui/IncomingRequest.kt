@@ -3,7 +3,7 @@ package io.archivebox.app.ui
 import android.content.Intent
 import java.util.UUID
 
-/** Untrusted external requests only fill a screen; they never submit or replace credentials. */
+/** Only Android shares queue links immediately. App links can prefill forms. */
 data class IncomingRequest(
     val action: String,
     val text: String = "",
