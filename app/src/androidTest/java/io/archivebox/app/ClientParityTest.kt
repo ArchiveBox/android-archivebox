@@ -126,7 +126,7 @@ class ClientParityTest {
         }
         val first = connect(requireNotNull(args.getString("serverUrl")), requireNotNull(args.getString("apiToken")))
         val second = connect(requireNotNull(args.getString("secondServerUrl")), requireNotNull(args.getString("secondApiToken")))
-        val url = "https://cowpig.github.io/about/?android-share=${System.currentTimeMillis()}"
+        val url = args.getString("shareUrl") ?: "https://cowpig.github.io/about/?android-share=${System.currentTimeMillis()}"
         fun submissions(server: ServerConfiguration): List<String> {
             val request = URL(server.server.trimEnd('/') + "/api/v1/crawls/crawls").openConnection() as HttpURLConnection
             request.setRequestProperty("Authorization", "Bearer ${server.token}")
@@ -158,12 +158,74 @@ class ClientParityTest {
         select(first, expectTagSave = true)
         node("tag.reference").assertDoesNotExist()
         val other = submissions(first).single()
+        // Entering private mode must not choose an account. Leaving it must
+        // immediately replace that account without a second tap or confirmation.
+        click("add.persona", scroll = true)
+        click("share.persona.mode")
+        compose.onAllNodesWithContentDescription("Selected").assertCountEquals(0)
+        node("add.persona").assertTextContains("Choose persona")
+        shot("share-persona-unselected")
+        assertEquals(listOf(other), submissions(first))
+        compose.onNodeWithText("Default").performClick()
+        fun awaitPersona(name: String) = compose.waitUntil(30_000) {
+            compose.onAllNodes(hasTestTag("add.persona") and isEnabled() and hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitPersona("Default")
+        click("add.persona", scroll = true)
+        click("share.persona.mode")
+        awaitPersona("Anonymous")
+        UiDevice.getInstance(instrumentation).pressBack()
+        // Modern servers keep the ID. Older ones must have exactly one replacement.
+        val receipts = mutableMapOf(first.id to submissions(first).single(), second.id to original)
         select(second)
         node("tag.reference").assertExists()
         assertEquals(listOf(original), submissions(second))
+        args.getString("shareSeed")?.toInt()?.let { seed ->
+            val random = kotlin.random.Random(seed)
+            var current = second
+            val depths = mutableMapOf(first.id to 0, second.id to 0)
+            repeat(3) { round ->
+                for (action in listOf("tags", "depth", "persona", "server").shuffled(random)) {
+                    when (action) {
+                        "server" -> {
+                            current = if (current == first) second else first
+                            select(current)
+                        }
+                        "tags" -> {
+                            fill("add.tags", "research-$round ")
+                            await("share.tagsSaved")
+                            node("tag.research-$round").assertExists()
+                        }
+                        "depth" -> {
+                            val depth = 1 - depths.getValue(current.id)
+                            click("share.depth", scroll = true)
+                            compose.onNodeWithText("Depth $depth ·", substring = true).performClick()
+                            compose.waitUntil(30_000) {
+                                compose.onAllNodes(hasTestTag("share.depth") and hasText("Depth $depth")).fetchSemanticsNodes().isNotEmpty()
+                            }
+                            depths[current.id] = depth
+                        }
+                        "persona" -> {
+                            click("add.persona", scroll = true)
+                            if (compose.onAllNodesWithText("Default").fetchSemanticsNodes().isEmpty()) click("share.persona.mode")
+                            compose.onNodeWithText("Default").performClick()
+                            compose.waitUntil(30_000) {
+                                compose.onAllNodes(hasTestTag("add.persona") and isEnabled() and hasText("Default")).fetchSemanticsNodes().isNotEmpty()
+                            }
+                        }
+                    }
+                    node("error").assertDoesNotExist()
+                    if (action == "depth" || action == "persona") receipts[current.id] = submissions(current).single()
+                    assertEquals(listOf(receipts.getValue(second.id)), submissions(second))
+                    assertEquals(listOf(receipts.getValue(first.id)), submissions(first))
+                }
+            }
+            if (current != second) select(second)
+            shot("share-edited")
+        }
         undo()
         assertTrue(submissions(second).isEmpty())
-        assertEquals(listOf(other), submissions(first))
+        assertEquals(listOf(receipts.getValue(first.id)), submissions(first))
         select(first)
         undo()
         assertTrue(submissions(first).isEmpty())

@@ -1,6 +1,5 @@
 package io.archivebox.app.ui
 
-import android.os.SystemClock
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +54,9 @@ internal class SubmissionState(
     var savingTags by mutableStateOf(false)
     private var savedTags = emptyList<String>()
     private var tagOperation: Job? = null
+    val defaultAnonymous: String get() = connection.persona?.takeIf(::isAnonymousPersona)
+        ?.takeIf { name -> personas.any { it.name == name } }
+        ?: personas.firstOrNull { isAnonymousPersona(it.name) }?.name ?: "Anonymous"
     var persona by mutableStateOf(connection.persona ?: "Default")
     var depth by mutableIntStateOf(initialDepth)
     var prompt by mutableStateOf("")
@@ -65,8 +67,18 @@ internal class SubmissionState(
     var error by mutableStateOf<String?>(null)
     var removed by mutableStateOf(false)
     var dismissAfterSave by mutableStateOf(false)
-    private var submittedAt = 0L
-    private val previous = mutableListOf<SubmissionReceipt>()
+    var personas by mutableStateOf<List<ServerPersona>>(emptyList())
+    var revision by mutableIntStateOf(0)
+    var restarting by mutableStateOf(false)
+    private val site get() = urls.singleOrNull()?.toHttpUrlOrNull()?.let { it.topPrivateDomain() ?: it.host }
+
+    var personaError by mutableStateOf<String?>(null)
+    private suspend fun loadPersonas() {
+        personaError = null
+        try { personas = repository.api.personas(connection, site) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { personaError = failure.message ?: "Couldn’t load personas." }
+    }
 
     init {
         // Edit the live buffer, since replacing the value on recomposition can
@@ -98,13 +110,35 @@ internal class SubmissionState(
     }
 
     private suspend fun submit() {
-        receipt = repository.api.submit(connection, urls, depth)
-        submittedAt = SystemClock.elapsedRealtime()
+        loadPersonas()
+        // A shared URL carries no browser login state. Never infer a private
+        // default from another domain or another server.
+        val preferred = personas.find { it.name == connection.persona }
+        persona = preferred?.takeIf { isAnonymousPersona(it.name) || (it.siteCookieCount ?: 0) > 0 }?.name
+            ?: defaultAnonymous
+        receipt = repository.api.submit(connection.copy(persona = persona), urls, depth, available = personas)
         // Tags entered before acceptance belong to a separate PATCH.
         saveTags()
     }
 
-    fun retry() = operation { submit() }
+    private suspend fun submitReplacement() {
+        val pending = tags
+        receipt = repository.api.submit(connection.copy(persona = persona), urls, depth, pending, onlyNew = false, available = personas)
+        savedTags = pending
+        saveTags()
+    }
+
+    fun retry() = operation {
+        if (receipt == null && revision > 0) return@operation submitReplacement()
+        if (removed) {
+            removed = false
+            receipt = null
+            session = null
+            savedTags = emptyList()
+            tagError = null
+        }
+        submit()
+    }
 
     fun commitDraft(keepSuffix: Boolean = false) {
         // Only split typed input. Suggested tag names can contain spaces.
@@ -144,36 +178,41 @@ internal class SubmissionState(
         }
     }
 
-    fun update(newDepth: Int = depth, newPersona: String = persona) {
+    fun update(newDepth: Int = depth, newPersona: String = persona, reselect: Boolean = false) {
+        if (busy || removed) return
         val old = receipt ?: return
-        if (newDepth == depth && newPersona == persona) return
-        commitDraft()
+        if (!reselect && newDepth == depth && newPersona == persona) return
+        // Switching away from a public persona must not depend on saving a tag.
+        // Finish any PATCH already in flight so it cannot resume the old capture.
+        val anonymous = isAnonymousPersona(newPersona) && (reselect || newPersona != persona)
+        if (!anonymous) commitDraft()
         operation {
             tagOperation?.join()
-            // The crawl PATCH cannot change depth or persona. As on iOS, force
-            // a new capture and keep the old receipt until it is accepted.
-            val next = repository.api.submit(connection.copy(persona = newPersona), urls, newDepth, tags, onlyNew = false)
-            val now = SystemClock.elapsedRealtime()
-            val retire = now - submittedAt < 120_000 && session == null
-            receipt = next
-            depth = newDepth
-            persona = newPersona
-            submittedAt = now
-            savedTags = tags
-            tagError = null
-            if (old.crawl_id != next.crawl_id) {
-                previous += old
-                session = null
-                // Older captures and captures with AI context stay until Undo.
-                if (retire) {
-                    try {
-                        repository.api.removeSubmission(connection, old)
-                        previous.remove(old)
-                    } catch (failure: Exception) {
-                        error = "Previous crawl removal wasn’t confirmed. ${failure.message.orEmpty()}"
-                    }
+            if (!anonymous && tagError != null) return@operation
+            restarting = true
+            try {
+                val api = repository.api
+                if (!old.supportsCrawlEdits) {
+                    // 0.9.77 and rc113–rc115 ignore depth/persona PATCH. Remove this branch
+                    // after ArchiveBox >=1.0.0 has been released for more than one year.
+                    api.removeSubmission(connection, old)
+                    receipt = null
+                    session = null
+                    depth = newDepth
+                    persona = newPersona
+                    revision++
+                    submitReplacement()
+                    tagError = null
+                    return@operation
                 }
-            }
+                if (api.restartCrawl(connection, old, newDepth, newPersona.takeIf { reselect || it != persona })) {
+                    receipt = old.copy(snapshot_id = null)
+                    revision++
+                    session = null
+                }
+                depth = newDepth
+                persona = newPersona
+            } finally { restarting = false }
         }
     }
 
@@ -201,10 +240,6 @@ internal class SubmissionState(
 
     fun undo() = operation {
         tagOperation?.join()
-        while (previous.isNotEmpty()) {
-            repository.api.removeSubmission(connection, previous.last())
-            previous.removeAt(previous.lastIndex)
-        }
         repository.api.removeSubmission(connection, requireNotNull(receipt))
         removed = true
     }
@@ -228,7 +263,7 @@ internal class SubmissionState(
     LaunchedEffect(switchingTo, model?.savingTags) {
         val target = switchingTo ?: return@LaunchedEffect
         if (model?.savingTags == true) return@LaunchedEffect
-        if (model?.tagError == null) {
+        if (model?.removed == true || model?.tagError == null) {
             initialDepth = model?.depth ?: 0
             selectedId = target
         }
@@ -268,7 +303,7 @@ internal class SubmissionState(
             else ServerSwitcher(null, servers, { selectedId = it.id }, share = true)
         } else key(connection.id) {
             ShareContent(repository, connection, model, servers) {
-                model.commitDraft()
+                if (!model.removed) model.commitDraft()
                 switchingTo = it.id
             }
         }
@@ -333,8 +368,8 @@ internal class SubmissionState(
                 // snapshot creation separately, only while the sheet is visible.
                 // Changing depth or persona invalidates the previous link.
                 val owner = LocalLifecycleOwner.current
-                var snapshot by remember(receipt) { mutableStateOf(receipt.snapshot_id) }
-                LaunchedEffect(owner, receipt) {
+                var snapshot by remember(receipt, model.revision) { mutableStateOf(receipt.snapshot_id) }
+                LaunchedEffect(owner, receipt, model.revision) {
                     owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         var interval = 500L
                         while (snapshot == null) {
@@ -364,7 +399,10 @@ internal class SubmissionState(
                 }
             }
         }
-        if (model.removed) return@Column
+        if (model.removed) {
+            TextButton(onClick = model::retry, enabled = !model.busy) { Text("Save again") }
+            return@Column
+        }
         model.urls.forEach { url ->
             Text(url, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("share.url"))
         }
@@ -374,7 +412,8 @@ internal class SubmissionState(
             if (!accepted && model.urls.isNotEmpty()) TextButton(onClick = model::retry) { Text("Try again") }
         }
         if (model.urls.isEmpty()) return@Column
-        ShareOptions(repository, connection, model)
+        ShareOptions(model)
+        model.personaError?.let { ErrorCard(it) }
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Tags", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -431,20 +470,31 @@ internal class SubmissionState(
         dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("Keep it") } })
 }
 
-@Composable private fun ShareOptions(repository: ArchiveRepository, connection: ServerConfiguration, model: SubmissionState) {
+@Composable private fun PersonaBadge(text: String) {
+    Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable private fun ShareOptions(model: SubmissionState) {
     val focus = LocalFocusManager.current
     val enabled = model.receipt != null && !model.busy && !model.dismissAfterSave
-    var personas by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingMode by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val privateMode = pendingMode ?: !isAnonymousPersona(model.persona)
+    val selection = model.persona.takeIf { pendingMode == null }
+    val profile = model.personas.find { it.name == selection }
+    val age = syncAge(profile?.syncedAt)
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        model.restarting || !privateMode || selection == null -> colors.outline
+        profile?.siteCookieCount == 0 -> colors.error
+        (profile?.siteCookieCount ?: 0) > 0 && age != null -> androidx.compose.ui.graphics.Color(0xff208645)
+        else -> colors.outline
+    }
     var depthMenu by remember { mutableStateOf(false) }
     var personaMenu by remember { mutableStateOf(false) }
     var urlMenu by remember { mutableStateOf(false) }
     var showPrompt by remember(model.session) { mutableStateOf(model.prompt.isNotEmpty()) }
-    LaunchedEffect(connection, model.receipt != null) {
-        if (model.receipt == null) return@LaunchedEffect
-        try { personas = repository.api.personas(connection).map { it.name } }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { /* The saved and default personas remain usable. */ }
-    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             OutlinedButton(onClick = { focus.clearFocus(); depthMenu = true }, enabled = enabled,
@@ -461,15 +511,47 @@ internal class SubmissionState(
         }
         Box(Modifier.weight(1f)) {
             OutlinedButton(onClick = { focus.clearFocus(); personaMenu = true }, enabled = enabled,
-                contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.fillMaxWidth().testTag("add.persona")) {
-                Icon(Icons.Outlined.AccountCircle, "Persona", Modifier.size(18.dp))
+                contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.fillMaxWidth().testTag("add.persona"),
+                border = androidx.compose.foundation.BorderStroke(1.dp, tint)) {
+                if (model.restarting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.AccountCircle, "Persona", Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(model.persona, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(selection ?: "Choose persona", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
             }
             DropdownMenu(expanded = personaMenu, onDismissRequest = { personaMenu = false }) {
-                (listOf("Default") + personas).distinct().forEach { name ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = { personaMenu = false; model.update(newPersona = name) })
+                DropdownMenuItem(
+                    text = { Text("Sync site cookies") },
+                    leadingIcon = { Checkbox(checked = privateMode, onCheckedChange = null) },
+                    trailingIcon = { if (age != null) PersonaBadge(age) },
+                    // Unchecking can be an urgent correction of a public capture.
+                    // Checking only shows accounts: picking one implicitly could expose the URL.
+                    onClick = {
+                        if (privateMode) {
+                            pendingMode = null
+                            model.update(newPersona = model.defaultAnonymous, reselect = true)
+                        } else pendingMode = true
+                    },
+                    enabled = enabled,
+                    modifier = Modifier.testTag("share.persona.mode"))
+                HorizontalDivider()
+                val names = (listOf("Default") + model.personas.map { it.name } + model.persona).distinct()
+                    .let { if (it.any(::isAnonymousPersona)) it else it + "Anonymous" }
+                names.filter { isAnonymousPersona(it) != privateMode }.forEach { name ->
+                    val count = model.personas.find { it.name == name }?.siteCookieCount ?: 0
+                    DropdownMenuItem(enabled = enabled, text = {
+                        Text(if (name == model.defaultAnonymous) "$name (Default)" else name)
+                    }, trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (count > 0) PersonaBadge(if (count == 1) "1 cookie" else "$count cookies")
+                            if (name == selection) Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp))
+                            else Spacer(Modifier.size(18.dp))
+                        }
+                    }, onClick = {
+                        personaMenu = false
+                        model.update(newPersona = name, reselect = pendingMode != null)
+                        pendingMode = null
+                    })
                 }
             }
         }

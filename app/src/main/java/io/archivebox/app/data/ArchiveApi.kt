@@ -20,14 +20,31 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class SubmissionReceipt(
     val server_id: String, val crawl_id: String, val queued_urls: List<String>, val snapshot_id: String?,
+    val supportsCrawlEdits: Boolean = false,
 )
-data class ServerPersona(val id: String, val name: String)
+data class ServerPersona(val id: String, val name: String, val siteCookieCount: Int? = null, val syncedAt: String? = null)
+
+internal fun isAnonymousPersona(name: String) =
+    name.equals("Anonymous", true) || name.startsWith("Anonymous ", true)
+
+internal fun syncAge(timestamp: String?, now: Instant = Instant.now()): String? {
+    val synced = timestamp?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+    val age = Duration.between(synced, now)
+    return when {
+        age.toDays() > 0 -> "${age.toDays()}d old"
+        age.toHours() > 0 -> "${age.toHours()}h old"
+        age.toMinutes() > 0 -> "${age.toMinutes()}m old"
+        else -> "Just now"
+    }
+}
 data class BrowserSession(val admin_url: String, val cookie: Cookie) {
     data class Cookie(val name: String, val value: String, val expires: Double, val secure: Boolean)
 }
@@ -242,12 +259,19 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         return normalizeTags(result.getJSONArray("tags").objects().map { it.getString("name") })
     }
 
-    suspend fun personas(connection: ServerConfiguration): List<ServerPersona> {
+    suspend fun personas(connection: ServerConfiguration, site: String? = null): List<ServerPersona> {
         val result = mutableListOf<ServerPersona>()
         while (true) {
-            val page = request(route(connection).server, "api/v1/personas/personas", connection.token, query = mapOf("offset" to result.size.toString()))
+            val page = request(route(connection).server, "api/v1/personas/personas", connection.token, query = buildMap {
+                put("offset", result.size.toString())
+                site?.let { put("site", it) }
+            })
             val items = page.getJSONArray("items").objects()
-            result += items.map { ServerPersona(it.getString("id"), it.getString("name")) }
+            result += items.map {
+                ServerPersona(it.getString("id"), it.getString("name"),
+                    (it.opt("site_cookie_count") as? Number)?.toInt(),
+                    it.optJSONObject("config")?.optString("BROWSER_EXTENSION_SYNCED_AT"))
+            }
             if (result.size >= page.getInt("total_items")) return result
             check(items.isNotEmpty()) { "Server returned an incomplete persona list." }
         }
@@ -255,14 +279,14 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
 
     suspend fun submit(
         connection: ServerConfiguration, urls: List<String>, depth: Int = 0,
-        tags: List<String> = emptyList(), onlyNew: Boolean? = null,
+        tags: List<String> = emptyList(), onlyNew: Boolean? = null, available: List<ServerPersona>? = null,
     ): SubmissionReceipt {
         require(urls.isNotEmpty() && urls.all { extractUrls(it) == listOf(it) }) { "Add at least one HTTP or HTTPS URL." }
         require(depth in 0..4)
         // The first add creates Default. Keep checking explicit choices so a deleted
         // login profile isn't silently recreated without its browser data.
         val persona = connection.persona ?: "Default"
-        require(persona == "Default" || personas(connection).any { it.name == persona }) { "The selected persona is unavailable. Choose one in Add URLs." }
+        require(persona == "Default" || persona == "Anonymous" || (available ?: personas(connection)).any { it.name == persona }) { "The selected persona is unavailable. Choose one in Add URLs." }
         val result = request(route(connection).server, "api/v1/cli/add", connection.token,
             JSONObject().put("urls", JSONArray(urls)).put("persona", persona).put("depth", depth)
                 .put("tag", normalizeTags(tags).joinToString(",")).apply { onlyNew?.let { put("only_new", it) } })
@@ -273,7 +297,7 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         require(validId(id) && queued.containsAll(urls)) { "Server did not confirm the queued URLs." }
         // Subsequent metadata requests must only use URLs the user shared.
         val snapshotId = receipt.optJSONArray("snapshot_ids")?.optString(0)?.takeIf(::validId)
-        return SubmissionReceipt(connection.id, id, urls, snapshotId)
+        return SubmissionReceipt(connection.id, id, urls, snapshotId, receipt.opt("supports_crawl_edits") == true)
     }
 
     suspend fun firstSnapshotId(connection: ServerConfiguration, receipt: SubmissionReceipt): String? {
@@ -318,33 +342,57 @@ class ArchiveApi(timeoutSeconds: Long = 20) {
         return "admin/agent/?session=$session"
     }
 
+    private fun shareEdit() = JSONObject()
+        .put("delete_existing_snapshots", JSONObject.NULL)
+        .put("update_existing_snapshots", true)
+        .put("status", "started")
+
+    suspend fun restartCrawl(connection: ServerConfiguration, receipt: SubmissionReceipt, depth: Int, persona: String?): Boolean {
+        require(receipt.server_id == connection.id && validId(receipt.crawl_id) && depth in 0..4)
+        val body = shareEdit().put("max_depth", depth)
+        if (persona != null) body.put("persona", persona)
+        val result = request(route(connection).server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token, body, "PATCH")
+        require(result.getString("id") == receipt.crawl_id && result.getInt("max_depth") == depth &&
+            result.getBoolean("update_existing_snapshots") && result.getString("status") in setOf("queued", "started") && (persona == null || result.getString("persona_name") == persona)) {
+            "Server did not confirm the crawl update."
+        }
+        return result.getBoolean("delete_existing_snapshots")
+    }
+
     suspend fun updateTags(connection: ServerConfiguration, receipt: SubmissionReceipt, tags: List<String>) {
         require(receipt.server_id == connection.id && validId(receipt.crawl_id))
         val normalized = normalizeTags(tags)
+        if (!receipt.supportsCrawlEdits) return updateLegacyTags(connection, receipt.crawl_id, normalized)
         val result = request(route(connection).server, "api/v1/crawls/crawl/${receipt.crawl_id}", connection.token,
-            JSONObject().put("tags", JSONArray(normalized)), "PATCH")
-        require(result.getString("id") == receipt.crawl_id &&
+            shareEdit().put("tags", JSONArray(normalized)), "PATCH")
+        require(result.getString("id") == receipt.crawl_id && result.getString("status") in setOf("queued", "started") && result.getBoolean("update_existing_snapshots") &&
             normalizeTags(listOf(result.getString("tags_str"))).map(String::lowercase).toSet() == normalized.map(String::lowercase).toSet()) { "Server did not confirm the tag update." }
-        // Crawl tags are defaults for snapshots created later. Explicit share
-        // edits must also update this submission's existing snapshots.
+    }
+
+    // 0.9.77 and rc113–rc115 only update future tags. Remove after ArchiveBox >=1.0.0
+    // has been released for more than one year. Never send raw status to those servers.
+    private suspend fun updateLegacyTags(connection: ServerConfiguration, crawl: String, tags: List<String>) {
+        val server = route(connection).server
+        val body = JSONObject().put("tags", JSONArray(tags))
+        val result = request(server, "api/v1/crawls/crawl/$crawl", connection.token, body, "PATCH")
+        val expected = tags.map(String::lowercase).toSet()
+        require(result.getString("id") == crawl && normalizeTags(listOf(result.getString("tags_str"))).map(String::lowercase).toSet() == expected)
         var offset = 0
-        while (true) {
-            val page = request(route(connection).server, "api/v1/core/snapshots", connection.token,
-                query = mapOf("crawl_id" to receipt.crawl_id, "limit" to "100", "offset" to offset.toString()))
+        do {
+            val page = request(server, "api/v1/core/snapshots", connection.token,
+                query = mapOf("crawl_id" to crawl, "offset" to offset.toString(), "limit" to "100"))
             val items = page.getJSONArray("items").objects()
             for (snapshot in items) {
-                if (snapshot.getString("crawl_id") != receipt.crawl_id || snapshot.getString("url") !in receipt.queued_urls) continue
                 val id = snapshot.getString("id")
-                require(validId(id)) { "Server returned an invalid snapshot ID." }
-                val updated = request(route(connection).server, "api/v1/core/snapshot/$id", connection.token,
-                    JSONObject().put("tags", JSONArray(normalized)), "PATCH")
-                require(updated.getString("id") == id && updated.getString("crawl_id") == receipt.crawl_id &&
-                    normalizeTags(updated.getJSONArray("tags").strings()).map(String::lowercase).toSet() == normalized.map(String::lowercase).toSet()) { "Server did not confirm the snapshot tag update." }
+                require(validId(id) && snapshot.getString("crawl_id") == crawl)
+                if (snapshot.getJSONArray("tags").strings().map(String::lowercase).toSet() == expected) continue
+                val saved = request(server, "api/v1/core/snapshot/$id", connection.token, body, "PATCH")
+                require(saved.getString("id") == id && saved.getString("crawl_id") == crawl &&
+                    saved.getJSONArray("tags").strings().map(String::lowercase).toSet() == expected)
             }
             offset += items.size
-            if (offset >= page.getInt("total_items")) break
-            check(items.isNotEmpty()) { "Server returned an incomplete snapshot list." }
-        }
+            check(items.isNotEmpty() || offset >= page.getInt("total_items"))
+        } while (offset < page.getInt("total_items"))
     }
 
     suspend fun removeSubmission(connection: ServerConfiguration, receipt: SubmissionReceipt) {
