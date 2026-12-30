@@ -143,9 +143,8 @@ jobs:
         run: |
           echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           uv sync --frozen --project backend
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 12.31.0
+      # Let the checked-out server's abxpkg install its pinned pnpm. A runner
+      # override takes precedence and pnpm 12 rejects Mercury's Git dependency.
       - name: Archive real pages and start the server
         run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/archivebox-capture"
       - uses: actions/download-artifact@v8
